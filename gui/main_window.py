@@ -1,0 +1,641 @@
+"""
+Python Universal Terminal — графический интерфейс.
+Содержит класс MainWindow с описанием UI и логикой работы.
+"""
+import socket
+import sys
+import threading
+from pathlib import Path
+
+# Для импорта модулей из plugins (родительский каталог)
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from PyQt6.QtWidgets import (
+    QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
+    QComboBox, QPushButton, QGroupBox, QLabel, QLineEdit,
+    QPlainTextEdit, QSplitter, QTabWidget, QMenuBar, QStatusBar,
+    QSpinBox, QDoubleSpinBox, QFormLayout, QMessageBox, QCheckBox,
+)
+from PyQt6.QtGui import QAction
+from PyQt6.QtCore import Qt, QTimer
+
+from config import AppConfig
+from plugin_base import BasePortInterface
+from core.decoder import MultiCodecHub, CodecTab
+from core.hex_lexer import hex_to_bytes, bytes_to_hex, format_ascii
+
+
+class PluginLoader:
+    """Загрузка плагинов из plugins/*.py."""
+
+    @staticmethod
+    def discover() -> dict[str, type[BasePortInterface]]:
+        plugins: dict[str, type[BasePortInterface]] = {}
+        plugins_dir = Path(__file__).resolve().parent.parent / "plugins"
+        if not plugins_dir.exists():
+            return plugins
+        for f in sorted(plugins_dir.glob("*.py")):
+            if f.name.startswith("_"):
+                continue
+            module_name = f"plugins.{f.stem}"
+            try:
+                import importlib
+                mod = importlib.import_module(module_name)
+                for attr in dir(mod):
+                    cls = getattr(mod, attr)
+                    if (
+                        isinstance(cls, type)
+                        and issubclass(cls, BasePortInterface)
+                        and cls is not BasePortInterface
+                    ):
+                        plugins[cls.name] = cls
+            except Exception as e:
+                print(f"[plugin] failed to load {module_name}: {e}")
+        return plugins
+
+
+class TcpServerThread(threading.Thread):
+    """Простой TCP-сервер для режима 'хост' — принимает одного клиента."""
+
+    def __init__(self, port: int, onReceive, onStatus):
+        super().__init__(daemon=True)
+        self.port = port
+        self._onReceive = onReceive
+        self._onStatus = onStatus
+        self._stop = threading.Event()
+        self._server: socket.socket | None = None
+        self._client: socket.socket | None = None
+
+    def run(self):
+        self._server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self._server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self._server.bind(("0.0.0.0", self.port))
+        self._server.listen(1)
+        self._server.settimeout(0.5)
+        self._onStatus(f"TCP Server listening on port {self.port}")
+        while not self._stop.is_set():
+            try:
+                conn, addr = self._server.accept()
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            self._client = conn
+            self._onStatus(f"TCP Client connected: {addr}")
+            conn.settimeout(0.5)
+            while not self._stop.is_set():
+                try:
+                    data = conn.recv(4096)
+                except socket.timeout:
+                    continue
+                except OSError:
+                    data = b""
+                if not data:
+                    break
+                self._onReceive(data)
+            try:
+                conn.close()
+            except OSError:
+                pass
+            self._client = None
+            self._onStatus("TCP Client disconnected")
+
+    def send(self, data: bytes) -> int:
+        if not self._client:
+            return 0
+        try:
+            self._client.sendall(data)
+            return len(data)
+        except OSError:
+            return 0
+
+    def stop(self):
+        self._stop.set()
+        if self._server:
+            try:
+                self._server.close()
+            except OSError:
+                pass
+        if self._client:
+            try:
+                self._client.close()
+            except OSError:
+                pass
+
+
+class MainWindow(QMainWindow):
+    def __init__(self, config: AppConfig):
+        super().__init__()
+        self.config = config
+        self.setWindowTitle("Python Universal Terminal")
+        self.resize(
+            config.data.get("window", {}).get("width", 1400),
+            config.data.get("window", {}).get("height", 800),
+        )
+
+        self.plugins = PluginLoader.discover()
+        self.current_plugin: BasePortInterface | None = None
+        self.hub = MultiCodecHub()
+        self._timer = QTimer(self)
+        self._timer.timeout.connect(self._pollRead)
+
+        # TCP Server mode
+        self._tcpServer: TcpServerThread | None = None
+        self._tcpServerMode = config.data.get("tcp_server_mode", False)
+        self._tcpServerPort = config.data.get("tcp_server_port", 12345)
+
+        # Serial port dropdown
+        self._portCombo: QComboBox | None = None
+
+        self._buildUi()
+        self._loadLastInterface()
+
+    # ---- UI ----
+    def _buildUi(self):
+        central = QWidget()
+        self.setCentralWidget(central)
+        rootLayout = QHBoxLayout(central)
+        rootLayout.setContentsMargins(6, 6, 6, 6)
+        rootLayout.setSpacing(6)
+
+        # ===== LEFT PANEL: Settings (Connection block) =====
+        leftPanel = QVBoxLayout()
+        leftPanel.setSpacing(6)
+
+        # --- Connection group ---
+        conn = QGroupBox("Connection")
+        connLayout = QVBoxLayout(conn)
+
+        connLayout.addWidget(QLabel("Interface:"))
+        self.cbInterface = QComboBox()
+        self.cbInterface.addItems(sorted(self.plugins.keys()))
+        self.cbInterface.currentIndexChanged.connect(self._onInterfaceChanged)
+        connLayout.addWidget(self.cbInterface)
+
+        # Кнопка скана (видна только для Serial)
+        self.btnScan = QPushButton("Scan Ports")
+        self.btnScan.clicked.connect(self._scanPorts)
+        self.btnScan.setVisible(False)
+        connLayout.addWidget(self.btnScan)
+
+        self.paramsFrame = QWidget()
+        self.paramsLayout = QFormLayout(self.paramsFrame)
+        self.paramsLayout.setContentsMargins(0, 0, 0, 0)
+        connLayout.addWidget(self.paramsFrame, 1)
+        self.btnConnect = QPushButton("Connect")
+        self.btnConnect.clicked.connect(self._onConnect)
+        connLayout.addWidget(self.btnConnect)
+
+        leftPanel.addWidget(conn)
+
+        # --- EOL / CRLF settings ---
+        eolGrp = QGroupBox("EOL")
+        eolLayout = QVBoxLayout(eolGrp)
+        self.chkCrlf = QCheckBox("Append EOL")
+        self.chkCrlf.setChecked(self.config.data.get("crlf", True))
+        self.chkCrlf.toggled.connect(self._saveEolSettings)
+        eolLayout.addWidget(self.chkCrlf)
+        eolRow = QHBoxLayout()
+        eolRow.addWidget(QLabel("EOL:"))
+        self.cbEol = QComboBox()
+        self.cbEol.addItems(["CRLF", "LF", "CR"])
+        self.cbEol.setCurrentText(self.config.data.get("eol_type", "CRLF"))
+        self.cbEol.currentTextChanged.connect(self._saveEolSettings)
+        eolRow.addWidget(self.cbEol)
+        eolLayout.addLayout(eolRow)
+        leftPanel.addWidget(eolGrp)
+
+        leftPanel.addStretch()
+        rootLayout.addLayout(leftPanel, 1)
+
+        # ===== RIGHT PANEL: Output + Input + Log =====
+        rightPanel = QVBoxLayout()
+        rightPanel.setSpacing(6)
+
+        # --- Output tabs + input (splitter) ---
+        splitter = QSplitter(Qt.Orientation.Vertical)
+        self.tabOutputs = QTabWidget()
+        splitter.addWidget(self.tabOutputs)
+
+        # --- Input group ---
+        inputGrp = QGroupBox("Input (Enter to send)")
+        inputLayout = QVBoxLayout(inputGrp)
+        self.hexInput = QLineEdit()
+        self.hexInput.setPlaceholderText("Введите текст или hex (01 02 FF)...")
+        self.hexInput.returnPressed.connect(self._send)
+        self.hexInput.setMaxLength(4096)
+        inputLayout.addWidget(self.hexInput)
+
+        # --- Send controls ---
+        btnRow = QHBoxLayout()
+        self.cbSendCodec = QComboBox()
+        self.cbSendCodec.addItems(["utf-8", "cp1251", "hex"])
+        self.cbSendCodec.setCurrentText("utf-8")
+        btnRow.addWidget(QLabel("Encode:"))
+        btnRow.addWidget(self.cbSendCodec)
+        self.btnSend = QPushButton("Send")
+        self.btnSend.clicked.connect(self._send)
+        btnRow.addWidget(self.btnSend)
+        btnRow.addStretch()
+        inputLayout.addLayout(btnRow)
+
+        splitter.addWidget(inputGrp)
+        splitter.setSizes([500, 150])
+        rightPanel.addWidget(splitter, 1)
+
+        # --- Log ---
+        logGrp = QGroupBox("Log")
+        self.logOutput = QPlainTextEdit()
+        self.logOutput.setReadOnly(True)
+        self.logOutput.setMaximumBlockCount(500)
+        logLayout = QVBoxLayout(logGrp)
+        logLayout.addWidget(self.logOutput)
+        rightPanel.addWidget(logGrp, 1)
+
+        rootLayout.addLayout(rightPanel, 3)
+
+        # --- Menu ---
+        menubar = self.menuBar()
+        fileMenu = menubar.addMenu("File")
+        saveAct = QAction("Save Log", self)
+        saveAct.triggered.connect(self._saveLog)
+        fileMenu.addAction(saveAct)
+        exitAct = QAction("Exit", self)
+        exitAct.triggered.connect(self.close)
+        fileMenu.addAction(exitAct)
+
+        # --- Status ---
+        self.statusBar().showMessage("Ready")
+
+        # --- Poll timer ---
+        self._timer.start(50)
+
+    def _saveEolSettings(self):
+        self.config.data["crlf"] = self.chkCrlf.isChecked()
+        self.config.data["eol_type"] = self.cbEol.currentText()
+        if hasattr(self, "chkTcpServer"):
+            self.config.data["tcp_server_mode"] = self.chkTcpServer.isChecked()
+        if hasattr(self, "spinServerPort") and self.spinServerPort.isVisible():
+            self.config.data["tcp_server_port"] = self.spinServerPort.value()
+        self.config.save()
+
+    def _eolBytes(self) -> bytes:
+        t = self.config.data.get("eol_type", "CRLF")
+        if t == "LF":
+            return b"\n"
+        if t == "CR":
+            return b"\r"
+        return b"\r\n"
+
+    def _addOutputTabs(self):
+        # Собираем уже существующие вкладки, чтобы не дублировать
+        existing = set()
+        for i in range(self.tabOutputs.count()):
+            existing.add(self.tabOutputs.tabText(i))
+        for name in self.config.get("codecs", ["utf-8", "cp1251", "hex"]):
+            if name in existing:
+                continue
+            tab = self.hub.add_tab(name, name)
+            editor = QPlainTextEdit()
+            editor.setReadOnly(True)
+            editor.setMaximumBlockCount(2000)
+            self.tabOutputs.addTab(editor, name)
+            tab.updated.connect(lambda text, w=editor: w.setPlainText(text))
+            existing.add(name)
+
+    def _loadLastInterface(self):
+        iface = self.config.get("last_interface", "")
+        if iface in self.plugins:
+            idx = self.cbInterface.findText(iface)
+            if idx >= 0:
+                self.cbInterface.setCurrentIndex(idx)
+                self._rebuildParams()
+                # Восстанавливаем history, если есть
+                history = self.config.get("history", {}).get(iface, [])
+                if history:
+                    self._applyParams(history[0])
+
+    def _applyParams(self, params: dict):
+        """Устанавливает значения виджетов из dict."""
+        for key, (w, meta) in getattr(self, "_paramWidgets", {}).items():
+            if key not in params:
+                continue
+            val = params[key]
+            ptype = meta.get("type", "str")
+            if ptype == "int":
+                w.setValue(int(val))
+            elif ptype == "float":
+                w.setValue(float(val))
+            elif ptype == "bool":
+                w.setCurrentText("true" if val else "false")
+            else:
+                w.setText(str(val))
+
+    def _onInterfaceChanged(self, idx: int):
+        name = self.cbInterface.currentText()
+        self.btnScan.setVisible(name == "Serial")
+        self._rebuildParams()
+        # Показываем последние сохранённые параметры для этого интерфейса
+        history = self.config.get("history", {}).get(name, [])
+        if history:
+            self._applyParams(history[0])
+        # Сохраняем текущий выбор интерфейса
+        self.config.data["last_interface"] = name
+        self.config.save()
+
+    def _scanPorts(self):
+        from PyQt6.QtWidgets import QComboBox
+        from plugins.serial_plugin import SerialInterface
+        ports = SerialInterface.listPorts()
+        if not ports:
+            self.statusBar().showMessage("No serial ports found")
+            return
+        # Обновляем dropdown портов
+        if self._portCombo is not None:
+            currentText = self._portCombo.currentText()
+            self._portCombo.clear()
+            self._portCombo.addItems(ports)
+            # Восстанавливаем выбранный порт, если он ещё в списке
+            if currentText in ports:
+                self._portCombo.setCurrentText(currentText)
+            self.statusBar().showMessage(f"Found {len(ports)} port(s): {', '.join(ports)}")
+        else:
+            # Fallback: заменяем виджет на ComboBox
+            old_w, meta = getattr(self, "_paramWidgets", {}).get("port", (None, None))
+            if old_w is None:
+                return
+            row = self.paramsLayout.rowOf(old_w)
+            if row < 0:
+                return
+            self.paramsLayout.takeAt(row)
+            cb = QComboBox()
+            cb.addItems(ports)
+            self.paramsLayout.insertRow(row, QLabel("Port"), cb)
+            self._paramWidgets["port"] = (cb, meta)
+            self._portCombo = cb
+            old_w.deleteLater()
+            self._connectParamSignal(cb, "str")
+            self.statusBar().showMessage(f"Found {len(ports)} port(s): {', '.join(ports)}")
+
+    def _rebuildParams(self):
+        while self.paramsLayout.count():
+            child = self.paramsLayout.takeAt(0)
+            if child.widget():
+                child.widget().deleteLater()
+
+        self._portCombo = None
+
+        name = self.cbInterface.currentText()
+        cls = self.plugins.get(name)
+        if not cls:
+            return
+        schema = cls.parameters_schema or {}
+        self._paramWidgets = {}
+        for key, meta in schema.items():
+            label = meta.get("label", key)
+            default = meta.get("default", "")
+            ptype = meta.get("type", "str")
+
+            # Special handling for Serial "port" → dropdown with system ports
+            if name == "Serial" and key == "port" and ptype == "str":
+                from plugins.serial_plugin import SerialInterface
+                ports = SerialInterface.listPorts()
+                w = QComboBox()
+                w.addItems(ports)
+                # Восстановить сохранённый порт
+                history = self.config.get("history", {}).get(name, [])
+                if history and "port" in history[0]:
+                    savedPort = history[0]["port"]
+                    idx = w.findText(savedPort)
+                    if idx >= 0:
+                        w.setCurrentIndex(idx)
+                    else:
+                        w.setEditText(savedPort)
+                elif default:
+                    w.setEditText(str(default))
+                self._portCombo = w
+            elif ptype == "int":
+                w = QSpinBox()
+                w.setRange(-2_000_000_000, 2_000_000_000)
+                w.setValue(int(default))
+            elif ptype == "float":
+                w = QDoubleSpinBox()
+                w.setRange(-1e9, 1e9)
+                w.setValue(float(default))
+                w.setSingleStep(0.1)
+            elif ptype == "bool":
+                w = QComboBox()
+                w.addItems(["true", "false"])
+                w.setCurrentText("true" if default else "false")
+            elif ptype == "combo":
+                w = QComboBox()
+                opts = meta.get("options", [])
+                w.addItems(str(o) for o in opts)
+                w.setCurrentText(str(default))
+            else:
+                w = QLineEdit(str(default))
+
+            self.paramsLayout.addRow(QLabel(label), w)
+            self._paramWidgets[key] = (w, meta)
+
+            # Connect change signals for auto-save
+            self._connectParamSignal(w, ptype)
+
+        # --- TCP Server settings (внутри paramsFrame, столбиком) ---
+        name = self.cbInterface.currentText()
+        if name == "TCP":
+            self.paramsLayout.addRow(QLabel(""))  # spacer
+            self.chkTcpServer = QCheckBox("Enable TCP Server mode")
+            self.chkTcpServer.setChecked(self._tcpServerMode)
+            self.chkTcpServer.toggled.connect(self._onParamChanged)
+            self.paramsLayout.addRow(self.chkTcpServer)
+            self.spinServerPort = QSpinBox()
+            self.spinServerPort.setRange(1, 65535)
+            self.spinServerPort.setValue(self._tcpServerPort)
+            self.spinServerPort.valueChanged.connect(self._onParamChanged)
+            self.paramsLayout.addRow(QLabel("Port:"), self.spinServerPort)
+
+    def _connectParamSignal(self, widget, ptype: str):
+        """Подключить сигнал изменения виджета к автосохранению."""
+        if isinstance(widget, QComboBox):
+            widget.currentIndexChanged.connect(self._onParamChanged)
+        elif isinstance(widget, QLineEdit):
+            widget.textEdited.connect(self._onParamChanged)
+        elif isinstance(widget, QSpinBox):
+            widget.valueChanged.connect(self._onParamChanged)
+        elif isinstance(widget, QDoubleSpinBox):
+            widget.valueChanged.connect(self._onParamChanged)
+
+    def _onParamChanged(self):
+        """Автосохранение параметров текущего интерфейса при любом изменении."""
+        name = self.cbInterface.currentText()
+        if not name:
+            return
+        params = self._collectParams()
+        self.config.data["interface_params"] = {
+            k: v for k, v in params.items() if k != "codecs"
+        }
+        self.config.data["last_interface"] = name
+        self.config.save()
+
+    def _collectParams(self) -> dict:
+        out = {}
+        for key, (w, meta) in getattr(self, "_paramWidgets", {}).items():
+            ptype = meta.get("type", "str")
+            if ptype == "int":
+                out[key] = w.value()
+            elif ptype == "float":
+                out[key] = w.value()
+            elif ptype == "bool":
+                out[key] = w.currentText() == "true"
+            else:
+                out[key] = w.text() if isinstance(w, QLineEdit) else w.currentText()
+        # TCP Server specific
+        name = self.cbInterface.currentText()
+        if name == "TCP" and hasattr(self, "chkTcpServer"):
+            out["tcp_server_mode"] = self.chkTcpServer.isChecked()
+            if hasattr(self, "spinServerPort") and self.spinServerPort.isVisible():
+                out["tcp_server_port"] = self.spinServerPort.value()
+        return out
+
+    def _onConnect(self):
+        name = self.cbInterface.currentText()
+        cls = self.plugins.get(name)
+        if not cls:
+            return
+        params = self._collectParams()
+
+        # Отключение
+        if self.current_plugin and self.current_plugin.is_connected:
+            self.current_plugin.disconnect()
+            self.btnConnect.setText("Connect")
+            self.statusBar().showMessage(f"Disconnected {name}")
+            return
+
+        # TCP Server mode
+        if self.chkTcpServer.isChecked() and name == "TCP":
+            self._addOutputTabs()
+            self._startTcpServer()
+            self.btnConnect.setText("Stop Server")
+            self.statusBar().showMessage(f"TCP Server on port {self.spinServerPort.value()}")
+            self.config.setInterface(name, {**params, "tcp_server_mode": True, "tcp_server_port": self.spinServerPort.value()})
+            return
+
+        try:
+            plugin = cls()
+            ok = plugin.connect(params)
+            if ok:
+                self.current_plugin = plugin
+                self.btnConnect.setText("Disconnect")
+                self.statusBar().showMessage(f"Connected {name}")
+                self.config.setInterface(name, params)
+                self._addOutputTabs()
+            else:
+                QMessageBox.warning(self, "Connect failed", f"Cannot connect {name}")
+        except Exception as e:
+            QMessageBox.critical(self, "Error", str(e))
+
+    def _startTcpServer(self):
+        port = self.spinServerPort.value()
+        self._tcpServerPort = port
+        self._tcpServer = TcpServerThread(
+            port,
+            onReceive=self._onTcpReceive,
+            onStatus=self.statusBar().showMessage,
+        )
+        self._tcpServer.start()
+
+    def _onTcpReceive(self, data: bytes):
+        """Получены данные от TCP-клиента."""
+        self.hub.feed(data, direction="RX")
+        try:
+            utf8_text = data.decode("utf-8", errors="replace")
+        except (LookupError, TypeError):
+            utf8_text = repr(data)
+        self.logOutput.appendPlainText(f"[RX] {utf8_text!r}")
+
+    def _pollRead(self):
+        # TCP Server чтение handled через onReceive
+        if not self.current_plugin or not self.current_plugin.is_connected:
+            return
+        n = self.current_plugin.available()
+        if n and n > 0:
+            data = self.current_plugin.read(n)
+            if data:
+                self.hub.feed(data, direction="RX")
+                try:
+                    utf8_text = data.decode("utf-8", errors="replace")
+                except (LookupError, TypeError):
+                    utf8_text = repr(data)
+                self.logOutput.appendPlainText(f"[RX] {utf8_text!r}")
+
+    def _send(self):
+        """Отправка данных с выбранной кодировкой."""
+        text = self.hexInput.text().strip()
+        if not text:
+            return
+        codec = self.cbSendCodec.currentText()
+        try:
+            if codec == "hex":
+                data = hex_to_bytes(text)
+            else:
+                data = text.encode(codec)
+        except ValueError as e:
+            QMessageBox.warning(self, "Encode error", str(e))
+            return
+        self._doSend(data, text)
+
+    def _doSend(self, data: bytes, rawText: str):
+        eol = self._eolBytes()
+        if self.chkCrlf.isChecked():
+            data = data + eol
+
+        # Timestamp
+        from datetime import datetime
+        timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
+
+        # Decode with utf-8 only for log output
+        try:
+            utf8_text = data.decode("utf-8", errors="replace")
+        except (LookupError, TypeError):
+            utf8_text = repr(data)
+
+        if self.current_plugin and self.current_plugin.is_connected:
+            n = self.current_plugin.write(data)
+            self.logOutput.appendPlainText(f"[{timestamp}] [TX] {bytes_to_hex(data)} ({n} bytes)")
+            self.logOutput.appendPlainText(f"  [utf-8] {utf8_text!r}")
+            # Feed TX data to hub for codec tabs
+            self.hub.feed(data, direction="TX")
+        elif self._tcpServer and self._tcpServer._client:
+            n = self._tcpServer.send(data)
+            self.logOutput.appendPlainText(f"[{timestamp}] [TX->client] {bytes_to_hex(data)} ({n} bytes)")
+            self.logOutput.appendPlainText(f"  [utf-8] {utf8_text!r}")
+            self.hub.feed(data, direction="TX")
+        else:
+            self.logOutput.appendPlainText(f"[{timestamp}] [TX] (not connected)")
+            self.logOutput.appendPlainText(f"  [utf-8] {utf8_text!r}")
+
+        # Очистка поля (кроме multiline)
+        if isinstance(self.hexInput, QLineEdit):
+            self.hexInput.clear()
+
+    def _saveLog(self):
+        from datetime import datetime
+        path = Path(__file__).parent.parent / f"log_{datetime.now():%Y%m%d_%H%M%S}.txt"
+        path.write_text(self.logOutput.toPlainText(), encoding="utf-8")
+        QMessageBox.information(self, "Saved", str(path))
+
+    def closeEvent(self, event):
+        self._timer.stop()
+        if self.current_plugin:
+            self.current_plugin.on_stop()
+        if self._tcpServer:
+            self._tcpServer.stop()
+        g = self.geometry()
+        self.config.data["window"] = {"width": g.width(), "height": g.height()}
+        if self.current_plugin and self.current_plugin.is_connected:
+            self.config.setInterface(
+                self.current_plugin.name, self._collectParams()
+            )
+        self.config.save()
+        event.accept()

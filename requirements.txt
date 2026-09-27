@@ -1,0 +1,5 @@
+PyQt6>=6.4
+pyserial>=3.5
+paramiko>=3.0
+pyocd>=0.32
+tomli>=2.0; python_version < "3.11"

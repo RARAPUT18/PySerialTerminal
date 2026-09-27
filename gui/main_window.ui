@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>MainWindow</class>
+ <widget class="QMainWindow" name="MainWindow">
+  <property name="geometry">
+   <rect>
+    <x>0</x><y>0</y><width>1100</width><height>700</height>
+   </rect>
+  </property>
+  <property name="windowTitle">
+   <string>Port Terminal</string>
+  </property>
+  <widget class="QWidget" name="central">
+   <layout class="QVBoxLayout" name="vlayout">
+    <!-- Панель подключения -->
+    <item>
+     <widget class="QGroupBox" name="grpConnection">
+      <property name="title"><string>Connection</string></property>
+      <layout class="QHBoxLayout" name="connLayout">
+       <item>
+        <widget class="QLabel" name="lblInterface">
+         <property name="text"><string>Interface:</string></property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QComboBox" name="cbInterface"/>
+       </item>
+       <item>
+        <widget class="QFrame" name="paramsFrame"/>
+       </item>
+       <item>
+        <widget class="QPushButton" name="btnConnect">
+         <property name="text"><string>Connect</string></property>
+        </widget>
+       </item>
+      </layout>
+     </widget>
+    </item>
+
+    <!-- Разделитель: вкладки декодирования -->
+    <item>
+     <widget class="QSplitter" name="mainSplitter">
+      <property name="orientation"><enum>Qt::Horizontal</enum></property>
+      <widget class="QTabWidget" name="tabOutputs">
+       <property name="currentIndex"><number>0</number></property>
+       <!-- вкладки создаются динамически -->
+      </widget>
+      <widget class="QGroupBox" name="grpHexInput">
+       <property name="title"><string>Hex Input</string></property>
+       <layout class="QVBoxLayout" name="hexInputLayout">
+        <item>
+         <widget class="QLineEdit" name="hexInput">
+          <property name="placeholderText">
+           <string>e.g. 01 02 FF 0A</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPushButton" name="btnSendHex">
+          <property name="text"><string>Send Hex</string></property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPushButton" name="btnSendAscii">
+          <property name="text"><string>Send ASCII</string></property>
+         </widget>
+        </item>
+        <item>
+         <spacer name="spacerInput"/>
+        </item>
+       </layout>
+      </widget>
+     </widget>
+    </item>
+
+    <!-- Лог -->
+    <item>
+     <widget class="QGroupBox" name="grpLog">
+      <property name="title"><string>Log</string></property>
+      <layout>
+       <item>
+        <widget class="QPlainTextEdit" name="logOutput">
+         <property name="readOnly"><bool>true</bool></property>
+         <property name="maximumBlockCount"><number>500</number></property>
+        </widget>
+       </item>
+      </layout>
+     </widget>
+    </item>
+   </layout>
+  </widget>
+
+  <widget class="QMenuBar" name="menubar"/>
+  <widget class="QStatusBar" name="statusbar"/>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>
