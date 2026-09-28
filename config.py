@@ -48,10 +48,14 @@ class AppConfig:
         if isinstance(ip, dict) and "codecs" in ip:
             del ip["codecs"]
 
+    def _toml_str(self, v: str) -> str:
+        """Экранирует строку для TOML."""
+        return v.replace("\\", "\\\\").replace('"', '\\"')
+
     def save(self) -> None:
         # tomli_w нет везде, пишем руками простым TOML-вей
         lines = []
-        lines.append(f'last_interface = "{self.data.get("last_interface", "")}"')
+        lines.append(f'last_interface = "{self._toml_str(self.data.get("last_interface", ""))}"')
         lines.append("")
         # interface_params (codecs хранится отдельно в корне)
         lines.append("[interface_params]")
@@ -59,7 +63,7 @@ class AppConfig:
             if k == "codecs":
                 continue
             if isinstance(v, str):
-                lines.append(f'{k} = "{v}"')
+                lines.append(f'{k} = "{self._toml_str(v)}"')
             elif isinstance(v, bool):
                 lines.append(f"{k} = {'true' if v else 'false'}")
             else:

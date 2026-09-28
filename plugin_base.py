@@ -16,7 +16,7 @@ class BasePortInterface(ABC):
     description: str = ""
     # Список параметров, которые нужны для подключения
     # Формат: {key: {"label": str, "type": str, "default": Any, "required": bool}}
-    # type: "str" | "int" | "bool" | "combo"
+    # type: "str" | "int" | "float" | "bool" | "combo"
     parameters_schema: Dict[str, Dict[str, Any]] = {}
 
     def __init__(self):

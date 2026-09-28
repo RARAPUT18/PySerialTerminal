@@ -1,6 +1,7 @@
 """
 TCP client plugin.
 """
+import select
 import socket
 from typing import Dict, Any
 from plugin_base import BasePortInterface
@@ -25,7 +26,7 @@ class TcpInterface(BasePortInterface):
         self._sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self._sock.settimeout(float(params.get("timeout", 2.0)))
         self._sock.connect((params["host"], int(params["port"])))
-        self._sock.settimeout(None)  # blocking read
+        self._sock.setblocking(False)
         self._connected = True
         return True
 
@@ -43,15 +44,21 @@ class TcpInterface(BasePortInterface):
         if not self._sock:
             return b""
         try:
-            return self._sock.recv(size)
-        except (BlockingIOError, socket.timeout, OSError):
-            return b""
+            ready, _, _ = select.select([self._sock], [], [], 0)
+            if ready:
+                return self._sock.recv(size)
+        except (BlockingIOError, OSError):
+            pass
+        return b""
 
     def write(self, data: bytes) -> int:
         if not self._sock:
             return 0
-        self._sock.sendall(data)
-        return len(data)
+        try:
+            self._sock.sendall(data)
+            return len(data)
+        except (BlockingIOError, OSError):
+            return 0
 
     def available(self) -> int:
         # TCP: unknown
