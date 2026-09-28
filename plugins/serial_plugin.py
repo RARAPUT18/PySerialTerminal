@@ -3,9 +3,19 @@ Serial (RS-232 / UART) плагин.
 Зависимость: pyserial (pip install pyserial)
 """
 import serial
+import logging
 from serial.tools import list_ports
 from typing import Dict, Any
 from plugin_base import BasePortInterface
+
+logger = logging.getLogger(__name__)
+
+try:
+    import fcntl
+    import termios
+    _HAVE_TERMIOS = True
+except ImportError:
+    _HAVE_TERMIOS = False
 
 
 class SerialInterface(BasePortInterface):
@@ -21,7 +31,13 @@ class SerialInterface(BasePortInterface):
                     "options": ["N", "E", "O", "M", "S"], "required": False},
         "stopbits": {"label": "Stop bits", "type": "combo", "default": 1,
                      "options": [1, 1.5, 2], "required": False},
-        "timeout": {"label": "Timeout (s)", "type": "float", "default": 1.0, "required": False},
+        "timeout": {
+            "label": "Read timeout (s)",
+            "description": "Max time to wait for data per read: 0=non-blocking, 1.0=default, None=block until full request",
+            "type": "float",
+            "default": 1.0,
+            "required": False,
+        },
     }
 
     def __init__(self):
@@ -38,6 +54,15 @@ class SerialInterface(BasePortInterface):
             stopbits=float(params.get("stopbits", 1)),
             timeout=float(params.get("timeout", 1.0)),
         )
+        # Отключаем локальное эхо на serial-порту
+        if _HAVE_TERMIOS and self._ser.is_open:
+            try:
+                fd = self._ser.fileno()
+                attr = termios.tcgetattr(fd)
+                attr[3] = attr[3] & ~termios.ECHO
+                termios.tcsetattr(fd, termios.TCSANOW, attr)
+            except Exception:
+                pass
         self._connected = True
         return True
 

@@ -2,9 +2,13 @@
 SSH plugin (exec shell on remote host).
 Зависимость: paramiko (pip install paramiko)
 """
+import socket
 import paramiko
+import logging
 from typing import Dict, Any
 from plugin_base import BasePortInterface
+
+logger = logging.getLogger(__name__)
 
 
 class SshInterface(BasePortInterface):
@@ -26,13 +30,19 @@ class SshInterface(BasePortInterface):
 
     def connect(self, params: Dict[str, Any]) -> bool:
         self.disconnect()
+        host = params["host"]
+        port = int(params.get("port", 22))
+        username = params["username"]
+        logger.info("SSH connecting to %s:%d user=%s", host, port, username)
         self._client = paramiko.SSHClient()
-        self._client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+        self._client.set_missing_host_key_policy(paramiko.WarningPolicy())
         kw = {
             "hostname": params["host"],
             "port": int(params.get("port", 22)),
             "username": params["username"],
             "timeout": 10,
+            "allow_agent": False,
+            "look_for_keys": False,
         }
         if params.get("password"):
             kw["password"] = params["password"]
@@ -42,6 +52,7 @@ class SshInterface(BasePortInterface):
         self._chan = self._client.invoke_shell(term="xterm")
         self._chan.settimeout(0.1)
         self._connected = True
+        logger.info("SSH connected to %s:%d", host, port)
         return True
 
     def disconnect(self) -> None:
@@ -59,13 +70,12 @@ class SshInterface(BasePortInterface):
     def read(self, size: int = 4096) -> bytes:
         if not self._chan:
             return b""
-        out = b""
         try:
-            while self._chan.recv_ready():
-                out += self._chan.recv(size)
+            if self._chan.recv_ready():
+                return self._chan.recv(size)
         except (socket.error, EOFError, OSError):
             pass
-        return out
+        return b""
 
     def write(self, data: bytes) -> int:
         if not self._chan:
@@ -76,4 +86,7 @@ class SshInterface(BasePortInterface):
     def available(self) -> int:
         if not self._chan:
             return 0
-        return self._chan.recv_bufsize
+        try:
+            return self._chan.recv_ready()
+        except Exception:
+            return 0

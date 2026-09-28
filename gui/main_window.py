@@ -5,7 +5,10 @@ Python Universal Terminal — графический интерфейс.
 import socket
 import sys
 import threading
+import logging
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 # Для импорта модулей из plugins (родительский каталог)
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -17,42 +20,14 @@ from PyQt6.QtWidgets import (
     QSpinBox, QDoubleSpinBox, QFormLayout, QMessageBox, QCheckBox,
     QListWidget, QListWidgetItem,
 )
-from PyQt6.QtGui import QAction
+from PyQt6.QtGui import QAction, QTextCursor
 from PyQt6.QtCore import Qt, QTimer, QThread, QObject, pyqtSignal
 
 from config import AppConfig
 from plugin_base import BasePortInterface
+from plugin_loader import PluginLoader
 from core.decoder import MultiCodecHub, CodecTab
 from core.hex_lexer import hex_to_bytes, bytes_to_hex
-
-
-class PluginLoader:
-    """Загрузка плагинов из plugins/*.py."""
-
-    @staticmethod
-    def discover() -> dict[str, type[BasePortInterface]]:
-        plugins: dict[str, type[BasePortInterface]] = {}
-        plugins_dir = Path(__file__).resolve().parent.parent / "plugins"
-        if not plugins_dir.exists():
-            return plugins
-        for f in sorted(plugins_dir.glob("*.py")):
-            if f.name.startswith("_"):
-                continue
-            module_name = f"plugins.{f.stem}"
-            try:
-                import importlib
-                mod = importlib.import_module(module_name)
-                for attr in dir(mod):
-                    cls = getattr(mod, attr)
-                    if (
-                        isinstance(cls, type)
-                        and issubclass(cls, BasePortInterface)
-                        and cls is not BasePortInterface
-                    ):
-                        plugins[cls.name] = cls
-            except Exception as e:
-                print(f"[plugin] failed to load {module_name}: {e}")
-        return plugins
 
 
 class TcpServerSignals(QObject):
@@ -98,6 +73,7 @@ class TcpServerThread(QThread):
                     data = b""
                 if not data:
                     break
+                logger.info("TCP server recv: %d bytes: %s", len(data), repr(data))
                 self.signals.received.emit(data)
             try:
                 conn.close()
@@ -133,20 +109,22 @@ class TcpServerThread(QThread):
 class _ConnectThread(QThread):
     """Фоновый поток для подключения — не блокирует GUI."""
 
-    finished = pyqtSignal(object, bool)  # plugin, ok
+    finished = pyqtSignal(object, bool, str)  # plugin, ok, error
 
     def __init__(self, cls, params: dict):
         super().__init__()
         self._cls = cls
         self._params = params
+        self._error = ""
 
     def run(self):
         try:
             plugin = self._cls()
             ok = plugin.connect(self._params)
-            self.finished.emit(plugin, ok)
+            self.finished.emit(plugin, ok, "")
         except Exception as e:
-            self.finished.emit(None, False)
+            self._error = str(e)
+            self.finished.emit(None, False, str(e))
 
 
 class MainWindow(QMainWindow):
@@ -165,6 +143,7 @@ class MainWindow(QMainWindow):
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._pollRead)
 
+
         # TCP Server mode
         self._tcpServer: TcpServerThread | None = None
         self._tcpServerMode = config.data.get("tcp_server_mode", False)
@@ -173,6 +152,8 @@ class MainWindow(QMainWindow):
         # Serial port dropdown
         self._portCombo: QComboBox | None = None
         self._txHistoryIdx = -1
+        self._tx_history: list[bytes] = []
+        self._txLogPath = Path(__file__).resolve().parent.parent / "config" / "tx_log.txt"
 
         self._buildUi()
         self._loadLastInterface()
@@ -208,6 +189,7 @@ class MainWindow(QMainWindow):
         self.paramsFrame = QWidget()
         self.paramsLayout = QFormLayout(self.paramsFrame)
         self.paramsLayout.setContentsMargins(0, 0, 0, 0)
+        self.paramsFrame.setFixedWidth(350)
         connLayout.addWidget(self.paramsFrame, 1)
         self.btnConnect = QPushButton("Connect")
         self.btnConnect.clicked.connect(self._onConnect)
@@ -254,6 +236,9 @@ class MainWindow(QMainWindow):
         self.btnClearTx.clicked.connect(self._clearTxHistory)
         txLayout.addWidget(self.btnClearTx)
         rightPanel.addWidget(txGroup, 1)
+
+        # Restore TX log from file
+        self._loadTxLog()
 
         # --- Input group (middle) ---
         inputGrp = QGroupBox("Input")
@@ -311,10 +296,12 @@ class MainWindow(QMainWindow):
     def _saveEolSettings(self):
         self.config.data["crlf"] = self.chkCrlf.isChecked()
         self.config.data["eol_type"] = self.cbEol.currentText()
-        if hasattr(self, "chkTcpServer"):
-            self.config.data["tcp_server_mode"] = self.chkTcpServer.isChecked()
-        if hasattr(self, "spinServerPort") and self.spinServerPort.isVisible():
-            self.config.data["tcp_server_port"] = self.spinServerPort.value()
+        chk = getattr(self, "chkTcpServer", None)
+        if isinstance(chk, QCheckBox):
+            self.config.data["tcp_server_mode"] = chk.isChecked()
+        spin = getattr(self, "spinServerPort", None)
+        if isinstance(spin, QSpinBox):
+            self.config.data["tcp_server_port"] = spin.value()
         self.config.save()
 
     def _eolBytes(self) -> bytes:
@@ -333,7 +320,39 @@ class MainWindow(QMainWindow):
             editor.setReadOnly(True)
             editor.setMaximumBlockCount(2000)
             self.tabOutputs.addTab(editor, name)
-            tab.updated.connect(lambda text, w=editor: w.setPlainText(text))
+            tab.line_received.connect(lambda line, n=name, w=editor: self._onRxLine(n, w, line))
+
+    def _onRxUpdate(self, editor: QPlainTextEdit, text: str) -> None:
+        """Append new lines and auto-scroll to bottom."""
+        if not text:
+            return
+        # Normalize \r\n → \n для корректного сравнения с QPlainTextEdit
+        normalized = text.replace("\r\n", "\n").replace("\r", "\n")
+        current = editor.toPlainText()
+        if normalized.startswith(current):
+            new_part = normalized[len(current):]
+        else:
+            new_part = normalized
+        if new_part:
+            logger.info("GUI _onRxUpdate new_part=%r", repr(new_part))
+            cursor = editor.textCursor()
+            cursor.movePosition(QTextCursor.MoveOperation.End, QTextCursor.MoveMode.MoveAnchor)
+            editor.insertPlainText(new_part)
+            cursor.movePosition(QTextCursor.MoveOperation.End, QTextCursor.MoveMode.MoveAnchor)
+            editor.setTextCursor(cursor)
+
+    def _onRxLine(self, codec: str, editor: QPlainTextEdit, line: str) -> None:
+        """Append a single new line (only utf-8 emits this)."""
+        if not line:
+            return
+        current = editor.toPlainText()
+        if current.endswith(line):
+            return
+        cursor = editor.textCursor()
+        cursor.movePosition(QTextCursor.MoveOperation.End, QTextCursor.MoveMode.MoveAnchor)
+        editor.insertPlainText(line)
+        cursor.movePosition(QTextCursor.MoveOperation.End, QTextCursor.MoveMode.MoveAnchor)
+        editor.setTextCursor(cursor)
 
     def _onTxItemClicked(self, item: QListWidgetItem):
         """При клике на TX сообщение — заполняет поле ввода в выбранной кодировке."""
@@ -380,11 +399,72 @@ class MainWindow(QMainWindow):
                 return True
         return super().eventFilter(obj, event)
 
+    def _loadTxLog(self) -> None:
+        """Восстанавливает историю отправленных команд из файла."""
+        if not self._txLogPath.exists():
+            return
+        try:
+            text = self._txLogPath.read_text(encoding="utf-8")
+        except Exception:
+            return
+        for line in text.splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            # Parse: [timestamp] hexdata
+            if line.startswith("[") and "]" in line:
+                _, _, hexpart = line.partition("]")
+                hexpart = hexpart.strip()
+                try:
+                    data = bytes.fromhex(hexpart)
+                except (ValueError, TypeError):
+                    continue
+                ts = line[1:line.index("]")]
+                for codec, widget in self.txTabWidgets.items():
+                    if codec == "hex":
+                        display = f"[{ts}] {hexpart}"
+                    else:
+                        try:
+                            display = f"[{ts}] {data.decode(codec, errors='replace')!r}"
+                        except (LookupError, TypeError):
+                            display = f"[{ts}] {data!r}"
+                    lw_item = QListWidgetItem(display)
+                    lw_item.setData(Qt.ItemDataRole.UserRole, data)
+                    widget.addItem(lw_item)
+                    while widget.count() > 200:
+                        widget.takeItem(0)
+        # Also load into CLI-style history for key nav
+        try:
+            raw = self._txLogPath.read_text(encoding="utf-8")
+            for line in raw.splitlines():
+                line = line.strip()
+                if not line:
+                    continue
+                if line.startswith("[") and "]" in line:
+                    _, _, hexpart = line.partition("]")
+                    hexpart = hexpart.strip()
+                    try:
+                        data = bytes.fromhex(hexpart)
+                        self._tx_history.append(data)
+                    except (ValueError, TypeError):
+                        pass
+        except Exception:
+            pass
+        self._txHistoryIdx = -1
+        # Scroll all TX widgets to bottom
+        for widget in self.txTabWidgets.values():
+            widget.scrollToBottom()
+
     def _clearTxHistory(self):
         """Очистить историю отправленных сообщений."""
         for widget in self.txTabWidgets.values():
             widget.clear()
         self._txHistoryIdx = -1
+        try:
+            if self._txLogPath.exists():
+                self._txLogPath.write_text("", encoding="utf-8")
+        except Exception:
+            pass
 
     def _clearRxTabs(self):
         """Очистить все RX вкладки."""
@@ -396,9 +476,15 @@ class MainWindow(QMainWindow):
             tab.lines.clear()
 
     def _addTxToHistory(self, data: bytes):
-        """Добавляет отправленное сообщение в историю TX во всех кодировках."""
+        """Добавляет отправленное сообщение в историю TX во всех кодировках и в файл."""
         from datetime import datetime
         ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
+        # Save to log file
+        try:
+            with open(self._txLogPath, "a", encoding="utf-8") as f:
+                f.write(f"[{ts}] {bytes_to_hex(data)}\n")
+        except Exception:
+            pass
         for codec, widget in self.txTabWidgets.items():
             try:
                 if codec == "hex":
@@ -420,10 +506,10 @@ class MainWindow(QMainWindow):
             if idx >= 0:
                 self.cbInterface.setCurrentIndex(idx)
                 self._rebuildParams()
-                # Восстанавливаем history, если есть
-                history = self.config.get("history", {}).get(iface, [])
-                if history:
-                    self._applyParams(history[0])
+                # Загружаем сохранённые параметры для этого режима
+                params = self.config.get_interface_params(iface)
+                if params:
+                    self._applyParams(params)
 
     def _applyParams(self, params: dict):
         """Устанавливает значения виджетов из dict."""
@@ -433,22 +519,35 @@ class MainWindow(QMainWindow):
             val = params[key]
             ptype = meta.get("type", "str")
             if ptype == "int":
-                w.setValue(int(val))
+                try:
+                    w.setValue(int(val))
+                except (ValueError, TypeError):
+                    pass
             elif ptype == "float":
-                w.setValue(float(val))
+                try:
+                    w.setValue(float(val))
+                except (ValueError, TypeError):
+                    pass
             elif ptype == "bool":
                 w.setCurrentText("true" if val else "false")
+            elif isinstance(w, QComboBox):
+                w.setCurrentText(str(val))
             else:
                 w.setText(str(val))
 
     def _onInterfaceChanged(self, idx: int):
         name = self.cbInterface.currentText()
+        # Сохраняем текущие параметры предыдущего режима
+        current_params = self._collectParams()
+        old_name = self.config.data.get("last_interface", "")
+        if old_name and current_params:
+            self.config.set_interface(old_name, current_params)
         self.btnScan.setVisible(name == "Serial")
         self._rebuildParams()
-        # Показываем последние сохранённые параметры для этого интерфейса
-        history = self.config.get("history", {}).get(name, [])
-        if history:
-            self._applyParams(history[0])
+        # Загружаем сохранённые параметры для нового режима
+        params = self.config.get_interface_params(name)
+        if params:
+            self._applyParams(params)
         # Сохраняем текущий выбор интерфейса
         self.config.data["last_interface"] = name
         self.config.save()
@@ -488,10 +587,21 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(f"Found {len(ports)} port(s): {', '.join(ports)}")
 
     def _rebuildParams(self):
+        # Clean up TCP server checkbox if exists
+        if hasattr(self, "chkTcpServer") and self.chkTcpServer:
+            try:
+                self.chkTcpServer.deleteLater()
+            except RuntimeError:
+                pass
+            self.chkTcpServer = None
+
         while self.paramsLayout.count():
             child = self.paramsLayout.takeAt(0)
             if child.widget():
-                child.widget().deleteLater()
+                try:
+                    child.widget().deleteLater()
+                except RuntimeError:
+                    pass
 
         self._portCombo = None
 
@@ -513,17 +623,19 @@ class MainWindow(QMainWindow):
                 w = QComboBox()
                 w.addItems(ports)
                 # Восстановить сохранённый порт
-                history = self.config.get("history", {}).get(name, [])
-                if history and "port" in history[0]:
-                    savedPort = history[0]["port"]
-                    idx = w.findText(savedPort)
+                savedPort = self.config.get_interface_params(name).get("port")
+                if savedPort:
+                    idx = w.findText(str(savedPort))
                     if idx >= 0:
                         w.setCurrentIndex(idx)
                     else:
-                        w.setEditText(savedPort)
+                        w.setEditText(str(savedPort))
                 elif default:
                     w.setEditText(str(default))
                 self._portCombo = w
+                # Также сохраняем в _paramWidgets для автосохранения
+                self._paramWidgets[key] = (w, meta)
+                self._connectParamSignal(w, ptype)
             elif ptype == "int":
                 w = QSpinBox()
                 w.setRange(-2_000_000_000, 2_000_000_000)
@@ -546,6 +658,9 @@ class MainWindow(QMainWindow):
                 w = QLineEdit(str(default))
 
             self.paramsLayout.addRow(QLabel(label), w)
+            desc = meta.get("description", "")
+            if desc:
+                self.paramsLayout.addRow(QLabel(f"<i>{desc}</i>"))
             self._paramWidgets[key] = (w, meta)
 
             # Connect change signals for auto-save
@@ -582,15 +697,15 @@ class MainWindow(QMainWindow):
         if not name:
             return
         params = self._collectParams()
-        self.config.data["interface_params"] = {
-            k: v for k, v in params.items() if k != "codecs"
-        }
-        self.config.data["last_interface"] = name
+        self.config.set_interface(name, params)
         # Сохраняем TCP server mode
-        if name == "TCP" and hasattr(self, "chkTcpServer"):
-            self.config.data["tcp_server_mode"] = self.chkTcpServer.isChecked()
-            if hasattr(self, "spinServerPort") and self.spinServerPort.isVisible():
-                self.config.data["tcp_server_port"] = self.spinServerPort.value()
+        if name == "TCP":
+            chk = getattr(self, "chkTcpServer", None)
+            spin = getattr(self, "spinServerPort", None)
+            if isinstance(chk, QCheckBox):
+                self.config.data["tcp_server_mode"] = chk.isChecked()
+            if isinstance(spin, QSpinBox):
+                self.config.data["tcp_server_port"] = spin.value()
         self.config.save()
 
     def _collectParams(self) -> dict:
@@ -607,10 +722,12 @@ class MainWindow(QMainWindow):
                 out[key] = w.text() if isinstance(w, QLineEdit) else w.currentText()
         # TCP Server specific
         name = self.cbInterface.currentText()
-        if name == "TCP" and hasattr(self, "chkTcpServer"):
-            out["tcp_server_mode"] = self.chkTcpServer.isChecked()
-            if hasattr(self, "spinServerPort") and self.spinServerPort.isVisible():
-                out["tcp_server_port"] = self.spinServerPort.value()
+        chk = getattr(self, "chkTcpServer", None)
+        if isinstance(chk, QCheckBox) and name == "TCP":
+            out["tcp_server_mode"] = chk.isChecked()
+            spin = getattr(self, "spinServerPort", None)
+            if isinstance(spin, QSpinBox):
+                out["tcp_server_port"] = spin.value()
         return out
 
     def _onConnect(self):
@@ -637,32 +754,41 @@ class MainWindow(QMainWindow):
             return
 
         # TCP Server mode
-        if getattr(self, "chkTcpServer", None) and self.chkTcpServer.isChecked() and name == "TCP":
+        chk = getattr(self, "chkTcpServer", None)
+        spin = getattr(self, "spinServerPort", None)
+        if isinstance(chk, QCheckBox) and chk.isChecked() and name == "TCP" and isinstance(spin, QSpinBox):
             self._startTcpServer()
             self.btnConnect.setText("Stop Server")
-            self.statusBar().showMessage(f"TCP Server on port {self.spinServerPort.value()}")
-            self.config.setInterface(name, {**params, "tcp_server_mode": True, "tcp_server_port": self.spinServerPort.value()})
+            self.statusBar().showMessage(f"TCP Server on port {spin.value()}")
+            self.config.setInterface(name, {**params, "tcp_server_mode": True, "tcp_server_port": spin.value()})
             return
 
         # Фоновое подключение — не блокирует GUI
+        logger.info("connecting to %s with params: %s", name, params)
         self._connecting_name = name
         self._connectThread = _ConnectThread(cls, params)
         self._connectThread.finished.connect(self._onConnectFinished)
         self._connectThread.start()
         self.statusBar().showMessage(f"Connecting to {name}...")
 
-    def _onConnectFinished(self, plugin, ok: bool):
+    def _onConnectFinished(self, plugin, ok: bool, error: str):
         name = self._connecting_name
         if ok and plugin:
             self.current_plugin = plugin
             self.btnConnect.setText("Disconnect")
             self.statusBar().showMessage(f"Connected {name}")
             self.config.setInterface(name, self._collectParams())
+            logger.info("connected to %s", name)
         else:
-            QMessageBox.warning(self, "Connect failed", f"Cannot connect {name}")
+            logger.warning("connect failed: %s error: %s", name, error)
+            QMessageBox.warning(self, "Connect failed", f"Cannot connect {name}: {error}")
 
     def _startTcpServer(self):
-        port = self.spinServerPort.value()
+        spin = getattr(self, "spinServerPort", None)
+        if isinstance(spin, QSpinBox):
+            port = spin.value()
+        else:
+            port = self._tcpServerPort
         self._tcpServerPort = port
         self._tcpServer = TcpServerThread(port, parent=self)
         self._tcpServer.signals.received.connect(self._onTcpReceive)
@@ -672,6 +798,7 @@ class MainWindow(QMainWindow):
 
     def _onTcpReceive(self, data: bytes):
         """Получены данные от TCP-клиента."""
+        logger.info("TCP RX %d bytes: %s", len(data), repr(data))
         self.hub.feed(data, direction="RX")
 
     def _onTcpDisconnected(self):
@@ -682,11 +809,10 @@ class MainWindow(QMainWindow):
         if not self.current_plugin or not self.current_plugin.is_connected:
             return
         n = self.current_plugin.available()
-        # available() == -1 значит unknown — пробуем читать всё равно
         if n is None or n == 0:
             return
         try:
-            data = self.current_plugin.read(n if n > 0 else 4096)
+            data = self.current_plugin.read(4096)
         except (BlockingIOError, OSError):
             data = b""
         if data:

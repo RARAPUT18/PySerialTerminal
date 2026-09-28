@@ -26,7 +26,6 @@ class TcpInterface(BasePortInterface):
         self._sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self._sock.settimeout(float(params.get("timeout", 2.0)))
         self._sock.connect((params["host"], int(params["port"])))
-        self._sock.setblocking(False)
         self._connected = True
         return True
 
@@ -61,5 +60,5 @@ class TcpInterface(BasePortInterface):
             return 0
 
     def available(self) -> int:
-        # TCP: unknown
-        return -1
+        # TCP stream: unknown how much is buffered
+        return 0
