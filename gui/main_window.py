@@ -342,7 +342,7 @@ class MainWindow(QMainWindow):
             editor.setTextCursor(cursor)
 
     def _onRxLine(self, codec: str, editor: QPlainTextEdit, line: str) -> None:
-        """Append a single new line (only utf-8 emits this)."""
+        """Append a single new line."""
         if not line:
             return
         current = editor.toPlainText()

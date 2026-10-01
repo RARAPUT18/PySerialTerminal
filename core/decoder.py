@@ -69,10 +69,9 @@ class CodecTab(QObject):
         while len(self.lines) > self.max_lines:
             self.lines.pop(0)
         self.updated.emit("".join(self.lines))
-        # Эмитим каждую новую строку отдельно — только для utf-8 (основная вкладка)
-        if self.codec_name == "utf-8":
-            for line in lines:
-                self.line_received.emit(line)
+        # Эмитим каждую новую строку отдельно для всех вкладок (было: только utf-8)
+        for line in lines:
+            self.line_received.emit(line)
 
     def get_text(self) -> str:
         return "".join(self.lines) + self._pending
