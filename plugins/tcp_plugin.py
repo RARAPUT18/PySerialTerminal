@@ -60,5 +60,11 @@ class TcpInterface(BasePortInterface):
             return 0
 
     def available(self) -> int:
-        # TCP stream: unknown how much is buffered
-        return 0
+        # TCP stream: используем select для проверки可读ности
+        if not self._sock:
+            return 0
+        try:
+            ready, _, _ = select.select([self._sock], [], [], 0)
+            return len(ready)
+        except OSError:
+            return -1

@@ -29,14 +29,6 @@ else:
         datefmt="%Y-%m-%d %H:%M:%S",
     )
 
-# Дополнительный файловый хендлер для отладки TCP
-_log_dir = Path(__file__).resolve().parent / "config"
-_log_dir.mkdir(parents=True, exist_ok=True)
-_file_handler = logging.FileHandler(_log_dir / "tcp.log", mode="a")
-_file_handler.setLevel(logging.INFO)
-_file_handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s", datefmt="%Y-%m-%d %H:%M:%S"))
-logging.getLogger().addHandler(_file_handler)
-
 from PyQt6.QtWidgets import QApplication
 from config import AppConfig
 from gui.main_window import MainWindow

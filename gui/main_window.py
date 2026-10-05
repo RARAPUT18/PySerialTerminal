@@ -385,6 +385,7 @@ class MainWindow(QMainWindow):
                 # История Newest-first: последний элемент списка = последнее отправленное
                 item = widget.item(count - 1 - self._txHistoryIdx)
                 if item:
+                    widget.setCurrentItem(item)
                     data = item.data(Qt.ItemDataRole.UserRole)
                     if data is not None:
                         codec = self.cbSendCodec.currentText()
@@ -451,7 +452,11 @@ class MainWindow(QMainWindow):
         except Exception:
             pass
         self._txHistoryIdx = -1
-        # Scroll all TX widgets to bottom
+        # Отложенная прокрутка — виджет должен быть отрисован, иначе scroll bars не актуальны
+        QTimer.singleShot(0, self._scrollTxToBottom)
+
+    def _scrollTxToBottom(self) -> None:
+        """Прокручивает все TX-вкладки к последнему элементу."""
         for widget in self.txTabWidgets.values():
             widget.scrollToBottom()
 
