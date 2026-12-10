@@ -24,6 +24,29 @@ class TestCodecTab:
         assert tab.get_text().count("line") == 2
         assert "line1" not in tab.get_text()
 
+    def test_partial_line_is_not_duplicated(self):
+        """Строка без \\n переносится в буфер, а не дублируется при догрузке."""
+        tab = CodecTab("t", "utf-8")
+        tab.feed(b"hel")
+        tab.feed(b"lo\n")
+        text = tab.get_text()
+        # метки времени/направления остаются, но данных не должно дублироваться
+        assert "helhel" not in text
+        assert text.count("hel") == 1
+        assert text.count("lo\n") == 1
+        assert text.endswith("lo\n")
+        assert tab.get_text() == text  # повторный вызов не меняет вывод
+
+    def test_clear_resets_buffer(self):
+        """clear() должен сбрасывать и строки, и незакрытый хвост."""
+        tab = CodecTab("t", "utf-8")
+        tab.feed(b"abc\ndef")
+        tab.clear()
+        assert tab.get_text() == ""
+        tab.feed(b"XY\n")
+        assert "abc" not in tab.get_text()
+        assert tab.get_text().endswith("XY\n")
+
 
 class TestMultiCodecHub:
     def test_add_remove(self):

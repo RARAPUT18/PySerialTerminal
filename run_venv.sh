@@ -18,7 +18,9 @@ if [ -z "$VENV_DIR" ]; then
     exit 1
 fi
 
-echo "▶ Активирую venv: $VENV_DIR (Python: $(cat "$VENV_DIR/pyvenv.cfg" | grep ^implementation | cut -d' ' -f2- 2>/dev/null || echo '?'))"
+# В pyvenv.cfg нет ключа `implementation`; версия лежит в `version_info`.
+VENV_PY_VER="$(awk -F'=' '/^version(_info)?[[:space:]]*=/ {gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2); print $2; exit}' "$VENV_DIR/pyvenv.cfg" 2>/dev/null)"
+echo "▶ Активирую venv: $VENV_DIR (Python: ${VENV_PY_VER:-?})"
 # shellcheck source=/dev/null
 source "$VENV_DIR/bin/activate"
 

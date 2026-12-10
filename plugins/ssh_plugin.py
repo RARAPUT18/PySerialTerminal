@@ -78,15 +78,35 @@ class SshInterface(BasePortInterface):
         return b""
 
     def write(self, data: bytes) -> int:
-        if not self._chan:
-            return 0
-        self._chan.sendall(data)
-        return len(data)
-
-    def available(self) -> int:
-        if not self._chan:
+        if not self._chan or not data:
             return 0
         try:
-            return self._chan.recv_ready()
+            self._chan.sendall(data)
+            return len(data)
+        except (socket.timeout, EOFError) as e:
+            # Таймаут канала/закрытый канал не должен ломать GUI.
+            logger.warning("ssh write failed: %s", e)
+            return 0
+        except (socket.error, OSError) as e:
+            logger.warning("ssh write failed: %s", e)
+            return 0
+
+    def available(self) -> int:
+        """Оценка доступных байт.
+
+        paramiko не даёт публичного API для размера буфера, поэтому сначала
+        пробуем внутренний BufferedPipe, иначе ограничиваемся 0/1.
+        """
+        chan = self._chan
+        if not chan:
+            return 0
+        try:
+            qsize = getattr(getattr(chan, "in_buffer", None), "qsize", None)
+            if callable(qsize):
+                return int(qsize())
+        except Exception:
+            pass
+        try:
+            return 1 if chan.recv_ready() else 0
         except Exception:
             return 0

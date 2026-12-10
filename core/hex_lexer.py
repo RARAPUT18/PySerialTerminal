@@ -6,18 +6,27 @@ import re
 from typing import Optional
 
 
-HEX_PATTERN = re.compile(r"([0-9A-Fa-f]{2})")
+HEX_PATTERN = re.compile(r"(?:0[xX])?([0-9A-Fa-f]+)")
 
 
 def hex_to_bytes(text: str) -> bytes:
-    """Строка hex-байтов (через пробел) -> bytes."""
+    """Строка hex-байтов -> bytes.
+
+    Разделители (пробелы, запятые, двоеточия, дефисы) и префикс ``0x``
+    игнорируются. Неполный (нечётный) хвост — ошибка, а не молчаливая
+    потеря данных: ``"0x123"`` раньше превращался в ``b"\\x12"``.
+    """
     clean = text.strip()
     if not clean:
         return b""
-    parts = HEX_PATTERN.findall(clean)
-    if not parts:
+    digits = "".join(HEX_PATTERN.findall(clean))
+    if not digits:
         raise ValueError(f"Не найдены hex-байты в: {text!r}")
-    return bytes(int(p, 16) for p in parts)
+    if len(digits) % 2:
+        raise ValueError(
+            f"Некорректный hex: нечётное число hex-цифр ({len(digits)}) в {text!r}"
+        )
+    return bytes.fromhex(digits)
 
 
 def bytes_to_hex(data: bytes, sep: str = " ") -> str:

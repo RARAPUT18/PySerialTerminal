@@ -36,6 +36,8 @@ class UdpInterface(BasePortInterface):
             self._sock = None
             return False
         self._connected = True
+        # Неблокирующий сокет: read() никогда не должен подвешивать GUI-поток.
+        self._sock.setblocking(False)
         return True
 
     def disconnect(self) -> None:
@@ -50,21 +52,46 @@ class UdpInterface(BasePortInterface):
         try:
             data, _ = self._sock.recvfrom(size)
             return data
+        except ConnectionRefusedError:
+            self.disconnect()
+            return b""
         except (BlockingIOError, OSError):
             return b""
 
     def write(self, data: bytes) -> int:
-        if not self._sock:
+        if not self._sock or not data:
             return 0
         p = getattr(self, "_params", {})
-        self._sock.sendto(data, (p.get("remote_host", "127.0.0.1"), int(p.get("remote_port", 12346))))
-        return len(data)
+        try:
+            self._sock.sendto(
+                data, (p.get("remote_host", "127.0.0.1"), int(p.get("remote_port", 12346)))
+            )
+            return len(data)
+        except BlockingIOError:
+            return 0
+        except OSError as e:
+            logger.warning("udp write failed: %s", e)
+            return 0
 
     def available(self) -> int:
-        if not self._sock:
+        # Количество байт в ближайшей дейтаграмме (без её извлечения).
+        # Раньше возвращалось len(ready) — 0/1.
+        sock = self._sock
+        if not sock:
             return 0
         try:
-            ready, _, _ = select.select([self._sock], [], [], 0)
-            return len(ready)
-        except OSError:
+            ready, _, _ = select.select([sock], [], [], 0)
+        except (OSError, ValueError):
+            return -1
+        if not ready:
             return 0
+        try:
+            data, _ = sock.recvfrom(65536, socket.MSG_PEEK)
+        except (BlockingIOError, InterruptedError):
+            return 0
+        except ConnectionRefusedError:
+            return 1  # пусть read() обработает ошибку и отключится
+        except OSError:
+            return -1
+        # Пустая дейтаграмма тоже должна попасть в read() → 1
+        return len(data) or 1

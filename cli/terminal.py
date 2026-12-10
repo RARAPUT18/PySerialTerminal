@@ -127,12 +127,20 @@ class CliTerminal(App):
 
     def _poll(self) -> None:
         """Poll serial/port for incoming data."""
-        if not self._plugin or not self._plugin.is_connected():
+        if not self._plugin:
+            return
+        if not self._plugin.is_connected:
+            # Порт закрылся (устройство отключили) — сбрасываем состояние,
+            # но не падаем: is_connected в базовом классе — property.
+            self._plugin = None
+            self.btn_connect.disabled = False
+            self.btn_disconnect.disabled = True
+            self._set_status("Disconnected")
             return
         try:
             n = self._plugin.available()
             if n and n > 0:
-                data = self._plugin.read(n if n > 0 else 4096)
+                data = self._plugin.read(n)
                 if data:
                     self.hub.feed(data, direction="RX")
         except Exception as e:
@@ -201,8 +209,12 @@ class CliTerminal(App):
     def _do_send(self, data: bytes, raw_text: str) -> None:
         eol = b"\r\n" if self.config.data.get("crlf", True) else b"\n"
         data_with_eol = data + eol
-        if self._plugin and self._plugin.is_connected():
-            self._plugin.write(data_with_eol)
+        if self._plugin and self._plugin.is_connected:
+            try:
+                self._plugin.write(data_with_eol)
+            except Exception as e:
+                self._set_status(f"Send error: {e}")
+                return
             self._add_tx_to_history(data)
             self._tx_history_idx = -1
             self._set_status(f"Sent {len(data_with_eol)} bytes")

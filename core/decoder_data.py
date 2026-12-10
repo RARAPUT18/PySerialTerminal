@@ -82,6 +82,9 @@ class CodecTabData:
     def clear(self) -> None:
         with self._lock:
             self.lines.clear()
+            # Хвост незавершённой строки тоже сбрасываем, иначе после
+            # "Clear RX" первый же feed() допишет к нему остаток.
+            self._pending = ""
         self._emit()
 
     def on_update(self, cb: Callable[[str], None]) -> None:

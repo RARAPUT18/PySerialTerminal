@@ -59,9 +59,12 @@ class CodecTab(QObject):
         elif self._pending:
             # Нет новых строк — буферизируем как есть
             pass
-        # Если последняя строка не заканчивается \n — буферизируем
+        # Если последняя строка не заканчивается \n — буферизируем её,
+        # но НЕ отдаём наружу: иначе неполная строка и попадёт в lines,
+        # и задублируется в get_text() при следующем feed().
         if lines and not lines[-1].endswith("\n"):
             self._pending = lines[-1]
+            lines = lines[:-1]
         else:
             self._pending = ""
         for line in lines:
@@ -75,6 +78,11 @@ class CodecTab(QObject):
 
     def get_text(self) -> str:
         return "".join(self.lines) + self._pending
+
+    def clear(self) -> None:
+        """Полная очистка вкладки, включая незавершённый хвост строки."""
+        self.lines.clear()
+        self._pending = ""
 
 
 class MultiCodecHub(QObject):

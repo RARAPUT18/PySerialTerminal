@@ -70,10 +70,12 @@ class TestSeggerRtt:
         r = SeggerRttInterface()
         assert r.name == "SEGGER RTT"
 
-    def test_connect_returns_true(self):
+    def test_connect_reports_not_implemented(self):
+        """Заглушка не должна притворяться рабочим транспортом."""
         r = SeggerRttInterface()
-        assert r.connect({}) is True
-        r.disconnect()
+        with pytest.raises(NotImplementedError):
+            r.connect({})
+        assert r.is_connected is False
 
 
 class TestPluginContract:

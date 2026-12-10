@@ -1,15 +1,30 @@
-"""Сборка .ui -> .py через pyside6-uic или pyuic6."""
+"""Сборка .ui -> .py (PyQt6).
+
+GUI написан на PyQt6, поэтому основной инструмент — `pyuic6`;
+`pyside6-uic` оставлен как запасной вариант. Пути исправлены: файл
+`main_window.ui` лежит рядом с этим скриптом, а не в `gui/ui/`.
+"""
 import subprocess
-import sys
 from pathlib import Path
 
-UI = Path(__file__).parent / "ui" / "main_window.ui"
-PY = Path(__file__).parent / "ui" / "ui_main_window.py"
+HERE = Path(__file__).resolve().parent
+UI = HERE / "main_window.ui"
+PY = HERE / "ui_main_window.py"
 
-cmd = ["pyside6-uic", str(UI), "-o", str(PY)]
-try:
-    subprocess.run(cmd, check=True)
-except FileNotFoundError:
-    # fallback на pyuic6
-    subprocess.run(["pyuic6", str(UI), "-o", str(PY)], check=True)
-print(f"Written: {PY}")
+if not UI.exists():
+    raise SystemExit(f"Не найден файл интерфейса: {UI}")
+
+errors = []
+for cmd in (["pyuic6", str(UI), "-o", str(PY)], ["pyside6-uic", str(UI), "-o", str(PY)]):
+    try:
+        subprocess.run(cmd, check=True)
+    except FileNotFoundError:
+        errors.append(f"{cmd[0]}: не найден в PATH")
+        continue
+    except subprocess.CalledProcessError as e:
+        errors.append(f"{cmd[0]}: {e}")
+        continue
+    print(f"Written: {PY}")
+    break
+else:
+    raise SystemExit("Не удалось собрать UI:\n  " + "\n  ".join(errors))

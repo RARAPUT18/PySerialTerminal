@@ -26,8 +26,11 @@ class SeggerRttInterface(BasePortInterface):
         # from pyocd.core.helpers import ConnectHelper
         # from pyocd.rtt import RTT
         # ...
-        self._connected = True
-        return True
+        # Раньше здесь выставлялся _connected = True: GUI показывал
+        # «Подключено», хотя передачи данных нет вообще.
+        raise NotImplementedError(
+            "SEGGER RTT пока не реализован (нужен pyOCD + отладчик + target)"
+        )
 
     def disconnect(self) -> None:
         self._rtt = None

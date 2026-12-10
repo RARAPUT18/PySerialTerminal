@@ -30,12 +30,15 @@ else:
     )
 
 from PyQt6.QtWidgets import QApplication
+from app_info import setupApplicationIdentity
 from config import AppConfig
 from gui.main_window import MainWindow
 
 
 def main():
     app = QApplication(sys.argv)
+    # Уникальное имя — чтобы трей не группировал нас с другими Python-программами.
+    setupApplicationIdentity(app)
     config = AppConfig(AppConfig.discover())
     win = MainWindow(config)
     win.show()

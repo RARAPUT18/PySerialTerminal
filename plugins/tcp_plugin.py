@@ -45,7 +45,13 @@ class TcpInterface(BasePortInterface):
         try:
             ready, _, _ = select.select([self._sock], [], [], 0)
             if ready:
-                return self._sock.recv(size)
+                data = self._sock.recv(size)
+                if not data:
+                    self.disconnect()
+                return data
+        except ConnectionResetError:
+            self.disconnect()
+            return b""
         except (BlockingIOError, OSError):
             pass
         return b""
@@ -60,11 +66,25 @@ class TcpInterface(BasePortInterface):
             return 0
 
     def available(self) -> int:
-        # TCP stream: используем select для проверки可读ности
+        # TCP stream: количество байт в буфете ядра (без их извлечения).
+        # Раньше возвращалось len(ready) — 0/1, что не является числом байт.
         if not self._sock:
             return 0
         try:
             ready, _, _ = select.select([self._sock], [], [], 0)
-            return len(ready)
+        except (OSError, ValueError):
+            return -1
+        if not ready:
+            return 0
+        try:
+            # select сказал «читаемо» — recv вернёт управление мгновенно
+            data = self._sock.recv(65536, socket.MSG_PEEK)
+        except (BlockingIOError, InterruptedError):
+            return 0
+        except ConnectionResetError:
+            return 1  # сброс — пусть read() обработает и отключит
         except OSError:
             return -1
+        # EOF (data == b"") тоже считаем «есть повод зайти в read()»,
+        # иначе закрытие сокета осталось бы незамеченным.
+        return len(data) or 1

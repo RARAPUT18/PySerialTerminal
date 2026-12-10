@@ -54,8 +54,34 @@ class SshSerialInterface(BasePortInterface):
         self._write_chan: paramiko.Channel | None = None
         self._serial_port = ""
         self._baudrate = ""
+        # Общие SSH-поля (без serial_port/baudrate) для синхронизации
+        self._ssh_params: Dict[str, Any] = {}
 
     # ---- SSH helpers ----
+
+    def _sync_ssh_params(self, params: Dict[str, Any]) -> None:
+        """Запомнить общие SSH-поля и (если есть config) обновить ssh_params.
+
+        Метод вызывался в connect(), но не существовал → любой запуск
+        SSH Serial падал с AttributeError. Конфиг пишем только когда он
+        передан извне: плагин не должен создавать второй экземпляр
+        AppConfig и перезаписывать файл мимо GUI.
+        """
+        shared = {
+            k: params[k]
+            for k in ("host", "port", "username", "password", "key_path")
+            if k in params
+        }
+        self._ssh_params = shared
+        config = getattr(self, "config", None)
+        if config is None:
+            return
+        try:
+            ssh_params = config.get_interface_params("SSH")
+            ssh_params.update(shared)
+            config.data["ssh_params"] = ssh_params
+        except Exception as e:  # noqa: BLE001
+            logger.warning("ssh params sync failed: %s", e)
 
     def _make_ssh_client(self) -> paramiko.SSHClient:
         client = paramiko.SSHClient()
@@ -161,14 +187,21 @@ class SshSerialInterface(BasePortInterface):
             return 0
 
     def available(self) -> int:
-        """Check if data is available (returns 1 if ready, 0 otherwise)."""
+        """Сколько байт можно прочитать из read-канала (оценка)."""
         ch = getattr(self, "_read_chan", None)
         if not ch:
             return 0
+        try:
+            qsize = getattr(getattr(ch, "in_buffer", None), "qsize", None)
+            if callable(qsize):
+                return int(qsize())
+        except Exception:
+            pass
         try:
             return 1 if ch.recv_ready() else 0
         except Exception:
             return 0
 
+    @property
     def is_connected(self) -> bool:
         return self._connected and self._read_chan is not None
