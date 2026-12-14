@@ -9,7 +9,7 @@ from plugin_base import BasePortInterface
 
 class TcpInterface(BasePortInterface):
     name = "TCP"
-    description = "TCP-сокет (клиент)"
+    description = "TCP socket (client)"
 
     parameters_schema = {
         "host":    {"label": "Host", "type": "str", "default": "127.0.0.1", "required": True},
@@ -66,8 +66,9 @@ class TcpInterface(BasePortInterface):
             return 0
 
     def available(self) -> int:
-        # TCP stream: количество байт в буфете ядра (без их извлечения).
-        # Раньше возвращалось len(ready) — 0/1, что не является числом байт.
+        # TCP stream: number of bytes in the kernel buffer (without
+        # extracting them).
+        # Previously it returned len(ready) — 0/1, which is not a byte count.
         if not self._sock:
             return 0
         try:
@@ -77,14 +78,14 @@ class TcpInterface(BasePortInterface):
         if not ready:
             return 0
         try:
-            # select сказал «читаемо» — recv вернёт управление мгновенно
+            # select said "readable" — recv returns control immediately
             data = self._sock.recv(65536, socket.MSG_PEEK)
         except (BlockingIOError, InterruptedError):
             return 0
         except ConnectionResetError:
-            return 1  # сброс — пусть read() обработает и отключит
+            return 1  # reset — let read() handle it and disconnect
         except OSError:
             return -1
-        # EOF (data == b"") тоже считаем «есть повод зайти в read()»,
-        # иначе закрытие сокета осталось бы незамеченным.
+        # EOF (data == b"") also counts as "a reason to enter read()",
+        # otherwise closing the socket would go unnoticed.
         return len(data) or 1

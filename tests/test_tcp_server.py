@@ -1,9 +1,10 @@
-"""Тесты TCP Server mode.
+"""Tests for TCP Server mode.
 
-Отключены: нужен реальный loopback-сокет, а в некоторых окружениях
-(proxychains) он недоступен. Код тестов приведён в соответствие с
-фактическим API `TcpServerThread` (сигналы `received`/`status`/
-`disconnected`, без kwargs `on_receive`/`on_status`).
+Disabled: a real loopback socket is required, and in some
+environments (proxychains) it is unavailable. The test code
+matches the actual `TcpServerThread` API (signals
+`received`/`status`/`disconnected`, without kwargs
+`on_receive`/`on_status`).
 """
 import socket
 import time
@@ -19,7 +20,7 @@ from gui.main_window import TcpServerThread  # noqa: E402
 
 
 def _pump(ms: int = 300) -> None:
-    """Прокрутить события Qt, чтобы доставить сигналы из потока сервера."""
+    """Run Qt events so signals from the server thread are delivered."""
     loop = QEventLoop()
     QTimer.singleShot(ms, loop.quit)
     loop.exec()
@@ -41,7 +42,7 @@ def _start_server(port: int, received: list) -> TcpServerThread:
 
 
 def test_tcp_server_broadcast(qapp):
-    """TCP сервер принимает клиента и шлёт данные в hub."""
+    """TCP server accepts a client and sends data to the hub."""
     received = []
     server = _start_server(13337, received)
     try:
@@ -55,7 +56,7 @@ def test_tcp_server_broadcast(qapp):
 
 
 def test_tcp_server_send(qapp):
-    """Сервер может отправить данные подключённому клиенту."""
+    """The server can send data to the connected client."""
     received = []
     server = _start_server(13338, received)
     try:
@@ -71,7 +72,7 @@ def test_tcp_server_send(qapp):
 
 
 def test_tcp_server_has_client(qapp):
-    """has_client() отражает наличие подключения (используется в _doSend)."""
+    """has_client() reflects whether a connection exists (used in _doSend)."""
     received = []
     server = _start_server(13339, received)
     try:

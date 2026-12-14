@@ -1,6 +1,6 @@
 """
-Чистая (без Qt) логика декодирования для CLI/Textual.
-CodecTabData + MultiCodecHubData — аналоги CodecTab/MultiCodecHub без сигналов.
+Pure (Qt-free) decoding logic for CLI/Textual.
+CodecTabData + MultiCodecHubData are analogs of CodecTab/MultiCodecHub without signals.
 """
 import threading
 from datetime import datetime
@@ -42,10 +42,10 @@ class CodecTabData:
             except (LookupError, TypeError):
                 text = data.decode("utf-8", errors="replace")
             text = f"[{ts}] {dir_tag}{text}"
-        # Нормализация \r\n → \n для консистентности
+        # Normalize \r\n → \n for consistency
         text = text.replace("\r\n", "\n").replace("\r", "\n")
-        # Если есть незавершённая строка от прошлого вызова — присоединяем
-        # и эмитим ТОЛЬКО объединённую строку (не дублируем)
+        # If there is an incomplete line from the previous call —
+        # join it and emit only the combined line (do not duplicate)
         lines = text.splitlines(keepends=True)
         if self._pending and lines:
             pending = self._pending
@@ -56,7 +56,7 @@ class CodecTabData:
             self._pending_ts = None
         elif self._pending:
             pass
-        # Если последняя строка не заканчивается \n — буферизируем
+        # If the last line does not end with \n — buffer it
         if lines and not lines[-1].endswith("\n"):
             self._pending = lines[-1]
             self._pending_ts = ts
@@ -82,8 +82,8 @@ class CodecTabData:
     def clear(self) -> None:
         with self._lock:
             self.lines.clear()
-            # Хвост незавершённой строки тоже сбрасываем, иначе после
-            # "Clear RX" первый же feed() допишет к нему остаток.
+            # Also reset the tail of an incomplete line, otherwise after
+            # "Clear RX" the first feed() will append to it.
             self._pending = ""
         self._emit()
 

@@ -1,4 +1,4 @@
-"""Тесты плагинов (без реального оборудования)."""
+"""Plugin tests (no real hardware)."""
 import pytest
 from plugins.serial_plugin import SerialInterface
 from plugins.tcp_plugin import TcpInterface
@@ -32,7 +32,7 @@ class TestTcp:
 
     def test_connect_bad_host_timeout(self):
         t = TcpInterface()
-        # 192.0.2.0 — TEST-NET, не маршрутизируется, быстро timeout
+        # 192.0.2.0 — TEST-NET, not routed, times out quickly
         with pytest.raises(Exception):
             t.connect({"host": "192.0.2.0", "port": 12345, "timeout": 0.1})
         assert t.is_connected is False
@@ -71,7 +71,7 @@ class TestSeggerRtt:
         assert r.name == "SEGGER RTT"
 
     def test_connect_reports_not_implemented(self):
-        """Заглушка не должна притворяться рабочим транспортом."""
+        """The stub must not pretend to be a working transport."""
         r = SeggerRttInterface()
         with pytest.raises(NotImplementedError):
             r.connect({})
@@ -79,7 +79,7 @@ class TestSeggerRtt:
 
 
 class TestPluginContract:
-    """Все плагины должны быть подклассами BasePortInterface."""
+    """All plugins must be subclasses of BasePortInterface."""
     def test_serial_base(self):
         assert issubclass(SerialInterface, BasePortInterface)
 

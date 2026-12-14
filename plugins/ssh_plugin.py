@@ -1,6 +1,6 @@
 """
 SSH plugin (exec shell on remote host).
-Зависимость: paramiko (pip install paramiko)
+Dependency: paramiko (pip install paramiko)
 """
 import socket
 import paramiko
@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 
 class SshInterface(BasePortInterface):
     name = "SSH"
-    description = "SSH shell-сессия (paramiko)"
+    description = "SSH shell session (paramiko)"
 
     parameters_schema = {
         "host":     {"label": "Host", "type": "str", "default": "192.168.1.1", "required": True},
@@ -84,7 +84,7 @@ class SshInterface(BasePortInterface):
             self._chan.sendall(data)
             return len(data)
         except (socket.timeout, EOFError) as e:
-            # Таймаут канала/закрытый канал не должен ломать GUI.
+            # Channel timeout/closed channel must not break the GUI.
             logger.warning("ssh write failed: %s", e)
             return 0
         except (socket.error, OSError) as e:
@@ -92,10 +92,10 @@ class SshInterface(BasePortInterface):
             return 0
 
     def available(self) -> int:
-        """Оценка доступных байт.
+        """Estimate available bytes.
 
-        paramiko не даёт публичного API для размера буфера, поэтому сначала
-        пробуем внутренний BufferedPipe, иначе ограничиваемся 0/1.
+        paramiko does not expose a public API for the buffer size, so
+        first try the internal BufferedPipe, otherwise limit to 0/1.
         """
         chan = self._chan
         if not chan:

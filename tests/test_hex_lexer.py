@@ -1,4 +1,4 @@
-"""Тесты hex_lexer."""
+"""hex_lexer tests."""
 import pytest
 from core.hex_lexer import hex_to_bytes, bytes_to_hex, format_ascii
 

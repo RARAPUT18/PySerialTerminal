@@ -1,3 +1,3 @@
 @echo off
-REM 1. Запуск с системным Python
+REM 1. Run with system Python
 python main.py

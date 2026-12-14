@@ -1,9 +1,9 @@
 """
-Иконка приложения и значок в системном трее.
+Application icon and system tray icon.
 
-`icon.png` в корне проекта — 2048×2048 (RGBA, ~2.5 МБ), поэтому для трея
-готовим отдельные уменьшенные pixmap'ы: иначе Qt масштабировал бы картинку
-на каждую перерисовку значка.
+`icon.png` in the project root is 2048×2048 (RGBA, ~2.5 MB),
+so for the tray we prepare separate reduced pixmaps:
+otherwise Qt would scale the image on every repaint of the icon.
 """
 from __future__ import annotations
 
@@ -19,8 +19,8 @@ logger = logging.getLogger(__name__)
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 ICON_PATH = PROJECT_ROOT / "icon.png"
 
-# Размеры значка в трее (логические пиксели). 32 — обычный трей,
-# 64 — HiDPI/Retina.
+# Tray icon sizes (logical pixels). 32 is the common tray,
+# 64 is HiDPI/Retina.
 TRAY_ICON_SIZES = (32, 64)
 
 _app_icon: QIcon | None = None
@@ -30,52 +30,55 @@ _pixmap_loaded = False
 
 
 def icon_path() -> Path:
-    """Путь к файлу иконки (может не существовать)."""
+    """Path to the icon file (may not exist)."""
     return ICON_PATH
 
 
 def _load_pixmap() -> QPixmap | None:
-    """Читает icon.png один раз; None, если файла нет или он не декодируется."""
+    """Read icon.png once; None if the file does not exist
+    or cannot be decoded."""
     global _pixmap, _pixmap_loaded
     if _pixmap_loaded:
         return _pixmap
     _pixmap_loaded = True
     if not ICON_PATH.exists():
-        logger.warning("Файл иконки не найден: %s", ICON_PATH)
+        logger.warning("Icon file not found: %s", ICON_PATH)
         return None
     pixmap = QPixmap(str(ICON_PATH))
     if pixmap.isNull():
-        logger.warning("Не удалось декодировать иконку: %s", ICON_PATH)
+        logger.warning("Failed to decode icon: %s", ICON_PATH)
         return None
     _pixmap = pixmap
     return _pixmap
 
 
 def load_app_icon() -> QIcon:
-    """Иконка окна и приложения в полном разрешении (кэшируется)."""
+    """Window/application icon at full resolution (cached)."""
     global _app_icon
     if _app_icon is not None:
         return _app_icon
     if QApplication.instance() is None:
-        # QPixmap нельзя создавать до QApplication — просто отдаём пустую иконку
-        logger.warning("Иконка загружается до создания QApplication")
+        # QPixmap cannot be created before QApplication;
+        # simply return an empty icon
+        logger.warning("Icon is loaded before QApplication is created")
         return QIcon()
     pixmap = _load_pixmap()
     icon = QIcon(pixmap) if pixmap is not None else QIcon()
     if icon.isNull():
-        # Запасной вариант — системная тема, чтобы кнопка/окно не были без иконки
+        # Fallback: system theme, so the button/window
+        # are not icon-less
         icon = QIcon.fromTheme("utilities-terminal")
     _app_icon = icon
     return icon
 
 
 def load_tray_icon() -> QIcon:
-    """Уменьшенная иконка для системного трея (кэшируется)."""
+    """Reduced icon for the system tray (cached)."""
     global _tray_icon
     if _tray_icon is not None:
         return _tray_icon
     if QApplication.instance() is None:
-        logger.warning("Иконка трея загружается до создания QApplication")
+        logger.warning("Tray icon is loaded before QApplication is created")
         return QIcon()
     pixmap = _load_pixmap()
     if pixmap is None:
@@ -94,9 +97,10 @@ def load_tray_icon() -> QIcon:
 
 
 def is_tray_available() -> bool:
-    """Есть ли в системе трей (в headless/без панели — нет)."""
+    """Whether a system tray exists (in headless/no-panel
+    environments: no)."""
     try:
         return QSystemTrayIcon.isSystemTrayAvailable()
     except Exception as e:  # noqa: BLE001
-        logger.warning("Не удалось проверить доступность трея: %s", e)
+        logger.warning("Failed to check tray availability: %s", e)
         return False

@@ -1,6 +1,6 @@
 """
-Запуск CLI-версии терминала (Textual TUI).
-Не зависит от PyQt6.
+Run the CLI version of the terminal (Textual TUI).
+Does not depend on PyQt6.
 
 Usage:
     python -m cli.run
@@ -12,7 +12,7 @@ import logging.config
 import yaml
 from pathlib import Path
 
-# Работаем из корня проекта
+# Work from the project root
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_PROJECT_ROOT))
 

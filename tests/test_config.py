@@ -1,4 +1,4 @@
-"""Тесты config."""
+"""Config tests."""
 import tempfile
 from pathlib import Path
 from config import AppConfig

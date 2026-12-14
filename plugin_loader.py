@@ -1,6 +1,6 @@
 """
-Загрузка плагинов из plugins/*.py.
-Без Qt-зависимостей — используется и в Qt, и в CLI.
+Plugin loading from plugins/*.py.
+No Qt dependencies — used in both Qt and CLI.
 """
 import importlib
 import logging
@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 
 
 class PluginLoader:
-    """Загрузка плагинов из plugins/*.py."""
+    """Plugin loading from plugins/*.py."""
 
     @staticmethod
     def discover() -> Dict[str, Type[BasePortInterface]]:

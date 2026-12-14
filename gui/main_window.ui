@@ -12,7 +12,7 @@
   </property>
   <widget class="QWidget" name="central">
    <layout class="QVBoxLayout" name="vlayout">
-    <!-- Панель подключения -->
+    <!-- Connection panel -->
     <item>
      <widget class="QGroupBox" name="grpConnection">
       <property name="title"><string>Connection</string></property>
@@ -37,13 +37,13 @@
      </widget>
     </item>
 
-    <!-- Разделитель: вкладки декодирования -->
+    <!-- Separator: decoding tabs -->
     <item>
      <widget class="QSplitter" name="mainSplitter">
       <property name="orientation"><enum>Qt::Horizontal</enum></property>
       <widget class="QTabWidget" name="tabOutputs">
        <property name="currentIndex"><number>0</number></property>
-       <!-- вкладки создаются динамически -->
+       <!-- tabs are created dynamically -->
       </widget>
       <widget class="QGroupBox" name="grpHexInput">
        <property name="title"><string>Hex Input</string></property>
@@ -73,7 +73,7 @@
      </widget>
     </item>
 
-    <!-- Лог -->
+    <!-- Log -->
     <item>
      <widget class="QGroupBox" name="grpLog">
       <property name="title"><string>Log</string></property>

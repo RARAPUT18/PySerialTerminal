@@ -1,21 +1,21 @@
 """
-Абстрактный интерфейс всех транспортных плагинов.
-Каждый плагин — модуль в plugins/*.py, экспортирующий класс,
-унаследованный от BasePortInterface.
+Abstract interface for all transport plugins.
+Each plugin is a module in plugins/*.py, exporting a class
+inherited from BasePortInterface.
 """
 from abc import ABC, abstractmethod
 from typing import Optional, Dict, Any
 
 
 class BasePortInterface(ABC):
-    """Базовый класс транспортного плагина."""
+    """Base class for a transport plugin."""
 
-    # Отображаемое имя (для UI)
+    # Display name (for UI)
     name: str = "base"
-    # Короткое описание
+    # Short description
     description: str = ""
-    # Список параметров, которые нужны для подключения
-    # Формат: {key: {"label": str, "type": str, "default": Any, "required": bool}}
+    # List of parameters, which are needed for connecting
+    # Format: {key: {"label": str, "type": str, "default": Any, "required": bool}}
     # type: "str" | "int" | "float" | "bool" | "combo"
     parameters_schema: Dict[str, Dict[str, Any]] = {}
 
@@ -24,39 +24,39 @@ class BasePortInterface(ABC):
 
     @abstractmethod
     def connect(self, params: Dict[str, Any]) -> bool:
-        """Установить соединение по заданным параметрам."""
+        """Connect using the given parameters."""
         ...
 
     @abstractmethod
     def disconnect(self) -> None:
-        """Закрыть соединение."""
+        """Close the connection."""
         ...
 
     @abstractmethod
     def read(self, size: int = 4096) -> bytes:
-        """Читать данные. Блокирующий или неблокирующий — на усмотрение плагина."""
+        """Read data. Blocking or non-blocking — at the plugin's discretion."""
         ...
 
     @abstractmethod
     def write(self, data: bytes) -> int:
-        """Записать данные. Вернуть кол-во байт."""
+        """Write data. Return the number of bytes."""
         ...
 
     @abstractmethod
     def available(self) -> int:
-        """Сколько байт доступно для чтения (или -1 если unknown)."""
+        """Number of bytes available for reading (or -1 if unknown)."""
         ...
 
     @property
     def is_connected(self) -> bool:
         return self._connected
 
-    # ---- Опциональные хуки ----
+    # ---- Optional hooks ----
     def on_stop(self) -> None:
-        """Вызывается при закрытии приложения — для корректного отключения."""
+        """Called when the application is shutting down — for a clean disconnect."""
         if self._connected:
             self.disconnect()
 
     def format_rx(self, data: bytes) -> str:
-        """Хелпер: hex-дамп принятых данных (для логов)."""
+        """Helper: hex dump of received data (for logs)."""
         return " ".join(f"{b:02X}" for b in data)

@@ -1,6 +1,6 @@
 """
-Python Universal Terminal — точка входа.
-Запуск логики программы.
+Python Universal Terminal — entry point.
+Runs the program logic.
 """
 import sys
 import logging
@@ -37,7 +37,7 @@ from gui.main_window import MainWindow
 
 def main():
     app = QApplication(sys.argv)
-    # Уникальное имя — чтобы трей не группировал нас с другими Python-программами.
+    # Unique name so the tray does not group us with other Python programs.
     setupApplicationIdentity(app)
     config = AppConfig(AppConfig.discover())
     win = MainWindow(config)

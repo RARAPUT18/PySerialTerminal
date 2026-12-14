@@ -1,17 +1,17 @@
 @echo off
-REM 3. Запуск с уже существующим venv (.venv или venv)
+REM 3. Run with an existing venv (.venv or venv)
 set VENV_DIR=
 if exist venv\Scripts\python.exe set VENV_DIR=venv
 if exist .venv\Scripts\python.exe set VENV_DIR=.venv
 
 if "%VENV_DIR%"=="" (
-    echo [!] Виртуальное окружение не найдено (.venv / venv).
-    echo     Сначала запустите: setup_and_run.bat
+    echo [!] Virtual environment not found (.venv / venv).
+    echo     First, run: setup_and_run.bat
     exit /b 1
 )
 
-echo [+] Активирую venv: %VENV_DIR%
+echo [+] Activating venv: %VENV_DIR%
 call %VENV_DIR%\Scripts\activate.bat
 
-echo [+] Запуск
+echo [+] Run
 python main.py

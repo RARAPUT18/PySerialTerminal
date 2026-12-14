@@ -1,7 +1,7 @@
 """
-SEGGER RTT plugin (через pyOCD или прямой доступ к JTAG memory).
-Зависимость: pyocd (pip install pyocd)
-Реальный RTT требует отладчик + target. Здесь — заглушка / skeleton.
+SEGGER RTT plugin (via pyOCD or direct access to JTAG memory).
+Dependency: pyocd (pip install pyocd)
+A real RTT requires a debugger + target; here we provide a stub / skeleton.
 """
 from typing import Dict, Any
 from plugin_base import BasePortInterface
@@ -9,7 +9,7 @@ from plugin_base import BasePortInterface
 
 class SeggerRttInterface(BasePortInterface):
     name = "SEGGER RTT"
-    description = "SEGGER Real-Time Transfer (через pyOCD). Требует отладчик."
+    description = "SEGGER Real-Time Transfer (via pyOCD). Requires a debugger."
 
     parameters_schema = {
         "target":     {"label": "Target board", "type": "str", "default": "auto", "required": False},
@@ -22,14 +22,14 @@ class SeggerRttInterface(BasePortInterface):
         self._rtt = None
 
     def connect(self, params: Dict[str, Any]) -> bool:
-        # TODO: реальная инициализация pyOCD RTT
+        # TODO: real pyOCD RTT initialization
         # from pyocd.core.helpers import ConnectHelper
         # from pyocd.rtt import RTT
         # ...
-        # Раньше здесь выставлялся _connected = True: GUI показывал
-        # «Подключено», хотя передачи данных нет вообще.
+        # Previously _connected was set to True here: the GUI showed
+        # "Connected", although no data was transferred at all.
         raise NotImplementedError(
-            "SEGGER RTT пока не реализован (нужен pyOCD + отладчик + target)"
+            "SEGGER RTT is not implemented (requires pyOCD + debugger + target)"
         )
 
     def disconnect(self) -> None:

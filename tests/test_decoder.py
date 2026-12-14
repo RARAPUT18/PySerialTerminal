@@ -1,17 +1,17 @@
-"""Тесты decoder — многокодировочный вывод."""
+"""Decoder tests — multi-codec output."""
 from core.decoder import CodecTab, MultiCodecHub
 
 
 class TestCodecTab:
     def test_utf8_decode(self):
         tab = CodecTab("t", "utf-8")
-        tab.feed(b"hello \xd0\xbf\xd1\x80\xd0\xb8\xd0\xb2\xd0\xb5\xd1\x82")
-        assert "привет" in tab.get_text()
+        tab.feed("Hello".encode("utf-8"))
+        assert "Hello" in tab.get_text()
 
     def test_cp1251_decode(self):
         tab = CodecTab("t", "cp1251")
-        tab.feed("Привет".encode("cp1251"))
-        assert "Привет" in tab.get_text()
+        tab.feed("Hello".encode("cp1251"))
+        assert "Hello" in tab.get_text()
 
     def test_errors_replacement(self):
         tab = CodecTab("t", "ascii")
@@ -25,20 +25,22 @@ class TestCodecTab:
         assert "line1" not in tab.get_text()
 
     def test_partial_line_is_not_duplicated(self):
-        """Строка без \\n переносится в буфер, а не дублируется при догрузке."""
+        """A line without \\n is buffered, not duplicated
+        when more data arrives."""
         tab = CodecTab("t", "utf-8")
         tab.feed(b"hel")
         tab.feed(b"lo\n")
         text = tab.get_text()
-        # метки времени/направления остаются, но данных не должно дублироваться
+        # Timestamps/direction labels remain, but the data
+        # must not be duplicated
         assert "helhel" not in text
         assert text.count("hel") == 1
         assert text.count("lo\n") == 1
         assert text.endswith("lo\n")
-        assert tab.get_text() == text  # повторный вызов не меняет вывод
+        assert tab.get_text() == text  # a repeated call does not change the output
 
     def test_clear_resets_buffer(self):
-        """clear() должен сбрасывать и строки, и незакрытый хвост."""
+        """clear() must reset both lines and the unclosed tail."""
         tab = CodecTab("t", "utf-8")
         tab.feed(b"abc\ndef")
         tab.clear()

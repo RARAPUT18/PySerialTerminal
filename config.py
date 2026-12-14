@@ -1,6 +1,6 @@
 """
-Конфигурация: чтение/запись config.yaml в папке программы.
-Файл лежит рядом с main.py (or exe).
+Configuration: reading/writing config.yaml in the program folder.
+The file sits next to main.py (or exe).
 """
 import sys
 import logging
@@ -18,7 +18,7 @@ except ModuleNotFoundError:
 
 DEFAULTS: Dict[str, Any] = {
     "last_interface": "",
-    # Отдельные параметры для каждого режима — всегда сохраняются
+    # Separate parameters for each mode — always saved
     "serial_params": {},
     "tcp_params": {},
     "ssh_params": {},
@@ -33,7 +33,7 @@ DEFAULTS: Dict[str, Any] = {
 
 
 def _merge_defaults(data: Dict[str, Any]) -> Dict[str, Any]:
-    """Мержит загруженные данные с дефолтами — заполняет недостающие ключи."""
+    """Merge loaded data with defaults — fills in missing keys."""
     merged = dict(DEFAULTS)
     for k, v in data.items():
         if k in merged and isinstance(merged[k], dict) and isinstance(v, dict):
@@ -53,11 +53,12 @@ class AppConfig:
     # ---- filesystem ----
     @staticmethod
     def discover() -> Path:
-        """Конфиг в папке config/ рядом с main.py.
+        """Config lives in the config/ folder next to main.py.
 
-        Раньше путь брался из ``sys.argv[0]``: при запуске через
-        ``python cli/run.py`` (или из IDE/тестов) конфиг уезжал в чужую
-        папку и терялся. Теперь точка отсчёта — сам модуль config.py.
+        Previously the path was taken from ``sys.argv[0]``: when launched
+        via ``python cli/run.py`` (or from IDE/tests), the config went to
+        a wrong folder and was lost. Now the reference point is the
+        config.py module itself.
         """
         base_dir = Path(__file__).resolve().parent
         return base_dir / "config" / "config.yaml"
@@ -75,10 +76,11 @@ class AppConfig:
         self.data = _merge_defaults(raw)
 
     def save(self) -> None:
-        """Атомарная запись: сначала .tmp, потом replace.
+        """Atomic write: first .tmp, then replace.
 
-        Без этого падение/сбой питания посреди записи оставляло обрезанный
-        YAML, который при следующем запуске молча заменялся дефолтами.
+        Without this, a crash or power loss in the middle of a write left
+        a truncated YAML file that was silently replaced by defaults on
+        the next launch.
         """
         try:
             self.config_path.parent.mkdir(parents=True, exist_ok=True)
@@ -105,15 +107,15 @@ class AppConfig:
 
     def set_interface(self, iface_name: str, params: Dict[str, Any]) -> None:
         self.data["last_interface"] = iface_name
-        # Ключ создаём всегда: раньше параметры сохранялись только для
-        # интерфейсов, которые уже были в DEFAULTS, и новый плагин
-        # (SSH Serial, Segger RTT, ...) терял настройки при перезапуске.
+        # The key is always created: previously parameters were saved
+        # only for interfaces that were already in DEFAULTS, so a new
+        # plugin (SSH Serial, Segger RTT, ...) lost its settings on restart.
         key = f"{iface_name.lower()}_params"
         self.data[key] = dict(params)
         self.save()
 
     def get_interface_params(self, iface_name: str) -> Dict[str, Any]:
-        """Возвращает копию сохранённых параметров для указанного режима."""
+        """Return a copy of the saved parameters for the given mode."""
         key = f"{iface_name.lower()}_params"
         val = self.data.get(key)
         if isinstance(val, dict):

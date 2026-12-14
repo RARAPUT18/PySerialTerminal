@@ -1,6 +1,5 @@
-"""
-Python Universal Terminal — графический интерфейс.
-Содержит класс MainWindow с описанием UI и логикой работы.
+"""Python Universal Terminal — graphical interface.
+Contains the MainWindow class with UI description and logic.
 """
 import socket
 import sys
@@ -10,7 +9,7 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-# Для импорта модулей из plugins (родительский каталог)
+# For importing modules from plugins (parent directory)
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from PyQt6.QtWidgets import (
@@ -39,7 +38,7 @@ class TcpServerSignals(QObject):
 
 
 class TcpServerThread(QThread):
-    """TCP-сервер в отдельном потоке Qt — сигналы безопасны для GUI."""
+    """TCP server in a separate Qt thread — signals are safe for the GUI."""
 
     def __init__(self, port: int, parent=None):
         super().__init__(parent)
@@ -57,8 +56,9 @@ class TcpServerThread(QThread):
             server.listen(1)
             server.settimeout(0.5)
         except OSError as e:
-            # Порт занят/недоступен: раньше поток падал молча и кнопка
-            # «Stop Server» появлялась без работающего сервера.
+            # Port is busy/unavailable: previously the thread failed
+            # silently and the "Stop Server" button appeared without
+            # a running server.
             logger.error("TCP server bind failed on port %s: %s", self.port, e)
             self.signals.status.emit(f"TCP Server error on port {self.port}: {e}")
             return
@@ -122,13 +122,13 @@ class TcpServerThread(QThread):
             except OSError:
                 pass
         self.quit()
-        # Без ожидания QThread мог завершиться уже после уничтожения
-        # QWidget-ов ( Qt: "QThread: Destroyed while thread is still running").
+        # Without waiting, QThread could finish after QWidget
+        # destruction ( Qt: "QThread: Destroyed while thread is still running").
         self.wait(1000)
 
 
 class _ConnectThread(QThread):
-    """Фоновый поток для подключения — не блокирует GUI."""
+    """Background thread for connecting — does not block the GUI."""
 
     finished = pyqtSignal(object, bool, str)  # plugin, ok, error
 
@@ -145,8 +145,9 @@ class _ConnectThread(QThread):
             ok = plugin.connect(self._params)
             self.finished.emit(plugin, ok, "")
         except Exception as e:
-            # Отдаём и частично созданный плагин: GUI закроет его ресурсы
-            # (раньше он терялся вместе с исключением).
+            # Hand over the partially created plugin: the GUI will
+            # close its resources (previously it was lost with
+            # the exception).
             self._error = str(e)
             self.finished.emit(plugin, False, str(e))
 
@@ -167,12 +168,13 @@ class MainWindow(QMainWindow):
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._pollRead)
 
-        # Фоновое подключение: держим ссылку, чтобы поток не был собран
-        # сборщиком мусора до завершения, и не запускаем дважды.
+        # Background connection: keep a reference so the thread is
+        # not garbage-collected before it finishes, and do not
+        # start it twice.
         self._connectThread: _ConnectThread | None = None
         self._connecting = False
-        # Пока True, автосохранение параметров не пишет промежуточные
-        # значения (программная перестройка/применение виджетов).
+        # While True, parameter autosave does not write
+        # intermediate values (programmatic rebuild/apply of widgets).
         self._paramSaveLock = False
 
 
@@ -187,7 +189,7 @@ class MainWindow(QMainWindow):
         self._tx_history: list[bytes] = []
         self._txLogPath = Path(__file__).resolve().parent.parent / "config" / "tx_log.txt"
 
-        # Значок в системном трее (создаётся в _setupTrayIcon после UI)
+        # Tray icon (created in _setupTrayIcon after UI)
         self._tray: QSystemTrayIcon | None = None
         self._trayMenu: QMenu | None = None
 
@@ -217,7 +219,7 @@ class MainWindow(QMainWindow):
         self.cbInterface.currentIndexChanged.connect(self._onInterfaceChanged)
         connLayout.addWidget(self.cbInterface)
 
-        # Кнопка скана (видна только для Serial)
+        # Scan button (visible only for Serial)
         self.btnScan = QPushButton("Scan Ports")
         self.btnScan.clicked.connect(self._scanPorts)
         self.btnScan.setVisible(False)
@@ -268,8 +270,8 @@ class MainWindow(QMainWindow):
             listWidget.itemClicked.connect(self._onTxItemClicked)
             self.txTabs.addTab(listWidget, codec)
             self.txTabWidgets[codec] = listWidget
-        # Выбор вкладки = выбор кодировки отправки (клик по истории и
-        # «Encode» больше не расходятся).
+        # Choosing a tab = selecting the send encoding (clicking the
+        # history no longer conflicts with "Encode").
         self.txTabs.currentChanged.connect(self._onTxTabChanged)
         txLayout.addWidget(self.txTabs)
         self.btnClearTx = QPushButton("Clear TX")
@@ -284,7 +286,7 @@ class MainWindow(QMainWindow):
         inputGrp = QGroupBox("Input")
         inputLayout = QVBoxLayout(inputGrp)
         self.hexInput = QLineEdit()
-        self.hexInput.setPlaceholderText("Введите текст или hex (01 02 FF)...")
+        self.hexInput.setPlaceholderText("Enter text or hex (01 02 FF)...")
         self.hexInput.returnPressed.connect(self._send)
         self.hexInput.setMaxLength(4096)
         self.hexInput.installEventFilter(self)
@@ -337,7 +339,7 @@ class MainWindow(QMainWindow):
         # --- Poll timer ---
         self._timer.start(50)
 
-        # Создаём RX вкладки сразу
+        # Create the RX tabs immediately
         self._addRxTabs()
 
     def _saveEolSettings(self):
@@ -360,12 +362,13 @@ class MainWindow(QMainWindow):
         return b"\r\n"
 
     def _addRxTabs(self):
-        """Создаёт RX вкладки кодеков (вызывается один раз при старте)."""
+        """Create RX codec tabs (called once at startup)."""
         for name in self.config.get("codecs", ["utf-8", "cp1251", "hex"]):
             try:
                 tab = self.hub.add_tab(name, name)
             except Exception as e:
-                # Неизвестный/битый кодек в config.yaml не должен ронять старт GUI
+                # An unknown/corrupt codec in config.yaml must not
+                # crash GUI startup
                 logger.warning("skip RX tab %r: %s", name, e)
                 continue
             editor = QPlainTextEdit()
@@ -378,7 +381,7 @@ class MainWindow(QMainWindow):
         """Append new lines and auto-scroll to bottom."""
         if not text:
             return
-        # Normalize \r\n → \n для корректного сравнения с QPlainTextEdit
+        # Normalize \r\n → \n for correct comparison with QPlainTextEdit
         normalized = text.replace("\r\n", "\n").replace("\r", "\n")
         current = editor.toPlainText()
         if normalized.startswith(current):
@@ -407,7 +410,7 @@ class MainWindow(QMainWindow):
         editor.setTextCursor(cursor)
 
     def _currentTxCodec(self) -> str:
-        """Кодек активной TX-вкладки."""
+        """Codec of the active TX tab."""
         idx = self.txTabs.currentIndex()
         if idx < 0:
             return "utf-8"
@@ -420,7 +423,8 @@ class MainWindow(QMainWindow):
         self._txHistoryIdx = -1
 
     def _onTxItemClicked(self, item: QListWidgetItem):
-        """При клике на TX сообщение — заполняет поле ввода в выбранной кодировке."""
+        """Clicking a TX message fills the input field in the
+        selected codec."""
         data = item.data(Qt.ItemDataRole.UserRole)
         if data is None:
             return
@@ -435,7 +439,8 @@ class MainWindow(QMainWindow):
         self.hexInput.setText(display)
 
     def _decodeForInput(self, data: bytes) -> str:
-        """Представление байтов в поле ввода по кодеку активной вкладки."""
+        """Byte representation in the input field for the
+        active tab's codec."""
         codec = self._currentTxCodec()
         try:
             if codec == "hex":
@@ -457,7 +462,8 @@ class MainWindow(QMainWindow):
                     self._txHistoryIdx = min(self._txHistoryIdx + 1, count - 1)
                 else:
                     self._txHistoryIdx = max(self._txHistoryIdx - 1, 0)
-                # История Newest-first: последний элемент списка = последнее отправленное
+                # History is newest-first: the last list item is
+                # the most recently sent
                 item = widget.item(count - 1 - self._txHistoryIdx)
                 if item:
                     widget.setCurrentItem(item)
@@ -468,14 +474,15 @@ class MainWindow(QMainWindow):
         return super().eventFilter(obj, event)
 
     def _loadTxLog(self) -> None:
-        """Восстанавливает историю отправленных команд из файла."""
+        """Restore the history of sent commands from the file."""
         if not self._txLogPath.exists():
             return
         try:
             text = self._txLogPath.read_text(encoding="utf-8")
         except Exception:
             return
-        # Файл читаем один раз: раньше он парсился дважды (два read_text).
+        # The file is read once: previously it was parsed
+        # twice (two read_text calls).
         for line in text.splitlines():
             line = line.strip()
             if not line:
@@ -505,19 +512,20 @@ class MainWindow(QMainWindow):
                 while widget.count() > 200:
                     widget.takeItem(0)
         self._txHistoryIdx = -1
-        # Отложенная прокрутка — виджет должен быть отрисован, иначе scroll bars не актуальны
+        # Deferred scroll: the widget must be rendered,
+        # otherwise scroll bars are not up to date
         QTimer.singleShot(0, self._scrollTxToBottom)
 
     def _scrollTxToBottom(self) -> None:
-        """Прокручивает все TX-вкладки к последнему элементу."""
+        """Scroll all TX tabs to the last item."""
         for widget in self.txTabWidgets.values():
             widget.scrollToBottom()
 
     def _clearTxHistory(self):
-        """Очистить историю отправленных сообщений."""
+        """Clear the history of sent messages."""
         for widget in self.txTabWidgets.values():
             widget.clear()
-        # Иначе Стрелка-вверх возвращала уже «очищенные» сообщения.
+        # Otherwise, ArrowUp returns already "cleared" messages.
         self._tx_history.clear()
         self._txHistoryIdx = -1
         try:
@@ -527,7 +535,7 @@ class MainWindow(QMainWindow):
             pass
 
     def _clearRxTabs(self):
-        """Очистить все RX вкладки."""
+        """Clear all RX tabs."""
         for i in range(self.tabOutputs.count()):
             editor = self.tabOutputs.widget(i)
             if isinstance(editor, QPlainTextEdit):
@@ -552,7 +560,8 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage("RX copied to clipboard", 3000)
 
     def _addTxToHistory(self, data: bytes):
-        """Добавляет отправленное сообщение в историю TX во всех кодировках и в файл."""
+        """Add a sent message to the TX history in all
+        codecs and to the file."""
         from datetime import datetime
         ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
         # Save to log file
@@ -583,38 +592,42 @@ class MainWindow(QMainWindow):
         if idx < 0:
             return
         if idx == self.cbInterface.currentIndex():
-            # setCurrentIndex не emits currentIndexChanged — применяем вручную
+            # setCurrentIndex does not emit currentIndexChanged
+            # — we apply manually
             self._rebuildParams()
             params = self.config.get_interface_params(iface)
             if params:
                 self._applyParams(params)
         else:
-            # _onInterfaceChanged сам перестроит параметры и применит сохранённые
+            # _onInterfaceChanged itself rebuilds the parameters
+            # and applies the saved ones
             self.cbInterface.setCurrentIndex(idx)
 
-    # ---- Иконка и системный трей ----
+    # ---- Tray icon and system tray ----
     def _setupTrayIcon(self) -> None:
-        """Иконка окна/приложения и значок в трее на всё время работы."""
+        """Window/application icon and tray icon for the
+        whole time the app runs."""
         icon = load_app_icon()
         self.setWindowIcon(icon)
         QApplication.setWindowIcon(icon)
 
         if not is_tray_available():
-            logger.warning("Системный трей недоступен — значок в трее не показан")
+            logger.warning("System tray unavailable — the tray icon will not be shown")
             return
 
         self._tray = QSystemTrayIcon(load_tray_icon(), self)
-        # Уникальный objectName/подсказка: среда группирует значки по имени
-        # приложения, поэтому имя должно быть нашим, а не общим "python3".
+        # Unique objectName/tooltip: the desktop environment
+        # groups icons by name, so the name must be ours,
+        # not the generic "python3".
         self._tray.setObjectName(f"{APP_ID}-tray")
         self._tray.setToolTip(self._trayTooltip())
 
         menu = QMenu(self)
-        actShow = QAction("Показать окно", self)
+        actShow = QAction("Show Window", self)
         actShow.triggered.connect(self._restoreWindow)
-        actHide = QAction("Скрыть в трей", self)
+        actHide = QAction("Hide in Tray", self)
         actHide.triggered.connect(self._hideToTray)
-        actQuit = QAction("Выход", self)
+        actQuit = QAction("Exit", self)
         actQuit.triggered.connect(self._quitFromTray)
         menu.addAction(actShow)
         menu.addAction(actHide)
@@ -626,28 +639,32 @@ class MainWindow(QMainWindow):
         self._tray.activated.connect(self._onTrayActivated)
         self._tray.show()
 
-        # Любое изменение статуса (подключение/обрыв/TCP-сервер) обновляет подсказку
+        # Any status change (connection/disconnection/TCP server)
+        # updates the tooltip
         self.statusBar().messageChanged.connect(lambda _text: self._updateTrayTooltip())
 
     def _trayTooltip(self) -> str:
-        """Текст подсказки значка в трее по текущему состоянию.
+        """Tooltip text for the tray icon, based on the current
+        state.
 
-        Начинается с имени приложения: по этой подписи среда рабочего стола
-        отличает наш значок от значков других программ.
+        Starts with the application name: this signature lets
+        the desktop environment distinguish our icon from
+        icons of other programs.
         """
         plugin = self.current_plugin
         if plugin is not None and plugin.is_connected:
-            return f"{APP_DISPLAY_NAME} — подключено: {getattr(plugin, 'name', '?')}"
+            return f"{APP_DISPLAY_NAME} — connected: {getattr(plugin, 'name', '?')}"
         if self._tcpServer is not None and self._tcpServer.isRunning():
-            return f"{APP_DISPLAY_NAME} — TCP-сервер на порту {self._tcpServer.port}"
-        return f"{APP_DISPLAY_NAME} — не подключено"
+            return f"{APP_DISPLAY_NAME} — TCP server on port {self._tcpServer.port}"
+        return f"{APP_DISPLAY_NAME} — not connected"
 
     def _updateTrayTooltip(self) -> None:
         if self._tray is not None:
             self._tray.setToolTip(self._trayTooltip())
 
     def _onTrayActivated(self, reason) -> None:
-        """Клик по значку: показать окно, если скрыто, иначе скрыть."""
+        """Clicking the tray icon: show the window if
+        hidden, otherwise hide it."""
         if reason in (
             QSystemTrayIcon.ActivationReason.Trigger,
             QSystemTrayIcon.ActivationReason.DoubleClick,
@@ -658,26 +675,29 @@ class MainWindow(QMainWindow):
                 self._restoreWindow()
 
     def _restoreWindow(self) -> None:
-        """Показать окно поверх остальных (для меню трея и клика по значку)."""
+        """Show the window on top of the others (for
+        the tray menu and clicking the icon)."""
         self.showNormal()
         self.raise_()
         self.activateWindow()
 
     def _hideToTray(self) -> None:
-        """Скрыть окно, оставив приложение работать в трее."""
+        """Hide the window, leaving the application running
+        in the tray."""
         self.hide()
 
     def _quitFromTray(self) -> None:
-        """Выход из меню трея — через closeEvent, чтобы сохранить настройки."""
+        """Exit from the tray menu via closeEvent,
+        so settings are preserved."""
         self.close()
 
     @staticmethod
     def _setComboText(combo: QComboBox, value) -> None:
-        """Безопасно выставить значение QComboBox.
+        """Safely set the QComboBox value.
 
-        setCurrentText()/setEditText() на НЕредактируемом комбобоксе молча
-        ничего не делают, если элемента нет в списке — из-за этого
-        сохранённый порт/параметр не отображался.
+        setCurrentText()/setEditText() on a non-editable combo
+        box silently do nothing if the item is not in the list;
+        because of this the saved port/parameter was not displayed.
         """
         text = str(value)
         idx = combo.findText(text)
@@ -690,7 +710,7 @@ class MainWindow(QMainWindow):
             combo.setCurrentIndex(combo.count() - 1)
 
     def _applyParams(self, params: dict):
-        """Устанавливает значения виджетов из dict."""
+        """Set widget values from dict."""
         self._paramSaveLock = True
         try:
             self._applyParamsLocked(params)
@@ -698,7 +718,7 @@ class MainWindow(QMainWindow):
             self._paramSaveLock = False
 
     def _applyParamsLocked(self, params: dict):
-        """Устанавливает значения виджетов из dict."""
+        """Set widget values from dict."""
         for key, (w, meta) in getattr(self, "_paramWidgets", {}).items():
             if key not in params:
                 continue
@@ -723,20 +743,20 @@ class MainWindow(QMainWindow):
 
     def _onInterfaceChanged(self, idx: int):
         name = self.cbInterface.currentText()
-        # Сохраняем параметры предыдущего режима. При старте last_interface
-        # уже указывает на ТЕКУЩИЙ интерфейс — тогда перезапись затирала
-        # сохранённые значения только что созданными дефолтами.
+        # Save the parameters of the previous mode. At startup
+        # last_interface already points to the current interface,
+        # so the overwrite wiped the values just created from defaults.
         current_params = self._collectParams()
         old_name = self.config.data.get("last_interface", "")
         if old_name and old_name != name and current_params:
             self.config.set_interface(old_name, current_params)
         self.btnScan.setVisible(name == "Serial")
         self._rebuildParams()
-        # Загружаем сохранённые параметры для нового режима
+        # Load the saved parameters for the new mode
         params = self.config.get_interface_params(name)
         if params:
             self._applyParams(params)
-        # Сохраняем текущий выбор интерфейса
+        # Save the current interface selection
         self.config.data["last_interface"] = name
         self.config.save()
 
@@ -747,20 +767,20 @@ class MainWindow(QMainWindow):
         if not ports:
             self.statusBar().showMessage("No serial ports found")
             return
-        # Обновляем dropdown портов
+        # Update the port dropdown
         if self._portCombo is not None:
             currentText = self._portCombo.currentText()
             self._paramSaveLock = True
             try:
                 self._portCombo.clear()
                 self._portCombo.addItems(ports)
-                # Восстанавливаем выбранный/введённый порт вручную
+                # Restore the selected/entered port manually
                 self._setComboText(self._portCombo, currentText)
             finally:
                 self._paramSaveLock = False
             self.statusBar().showMessage(f"Found {len(ports)} port(s): {', '.join(ports)}")
         else:
-            # Fallback: заменяем виджет на ComboBox
+            # Fallback: replace the widget with a ComboBox
             old_w, meta = getattr(self, "_paramWidgets", {}).get("port", (None, None))
             if old_w is None:
                 return
@@ -778,7 +798,8 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(f"Found {len(ports)} port(s): {', '.join(ports)}")
 
     def _rebuildParams(self):
-        """Пересоздать виджеты параметров. Программные изменения не сохраняются."""
+        """Recreate the parameter widgets.
+        Programmatic changes are not saved."""
         self._paramSaveLock = True
         try:
             self._rebuildParamsLocked()
@@ -820,15 +841,17 @@ class MainWindow(QMainWindow):
                 from plugins.serial_plugin import SerialInterface
                 ports = SerialInterface.listPorts()
                 w = QComboBox()
-                # Порт можно и выбрать, и вписать руками (/dev/ttyUSB9 и т.п.)
+                # The port can be selected or typed in manually
+                # (/dev/ttyUSB9 etc.)
                 w.setEditable(True)
                 w.addItems(ports)
-                # Восстановить сохранённый порт (setEditText на нередактируемом
-                # комбобоксе молча игнорировался — сохранённый порт терялся)
+                # Restore the saved port (setEditText on a
+                # non-editable combo box was silently ignored;
+                # the saved port was lost)
                 savedPort = self.config.get_interface_params(name).get("port")
                 self._setComboText(w, savedPort or default or "")
                 self._portCombo = w
-                # Также сохраняем в _paramWidgets для автосохранения
+                # Also save it in _paramWidgets for autosave
                 self._paramWidgets[key] = (w, meta)
             elif ptype == "int":
                 w = QSpinBox()
@@ -860,7 +883,7 @@ class MainWindow(QMainWindow):
             # Connect change signals for auto-save
             self._connectParamSignal(w, ptype)
 
-        # --- TCP Server settings (внутри paramsFrame, столбиком) ---
+        # --- TCP Server settings (vertical, inside paramsFrame) ---
         name = self.cbInterface.currentText()
         if name == "TCP":
             self.paramsLayout.addRow(QLabel(""))  # spacer
@@ -875,11 +898,12 @@ class MainWindow(QMainWindow):
             self.paramsLayout.addRow(QLabel("Port:"), self.spinServerPort)
 
     def _connectParamSignal(self, widget, ptype: str):
-        """Подключить сигнал изменения виджета к автосохранению."""
+        """Connect a widget change signal to autosave."""
         if isinstance(widget, QComboBox):
             widget.currentIndexChanged.connect(self._onParamChanged)
             if widget.isEditable():
-                # Ввод «своего» значения (например порта) не меняет currentIndex
+                # Entering a custom value (e.g. a port) does not
+                # change currentIndex
                 widget.editTextChanged.connect(self._onParamChanged)
         elif isinstance(widget, QLineEdit):
             widget.textEdited.connect(self._onParamChanged)
@@ -889,14 +913,16 @@ class MainWindow(QMainWindow):
             widget.valueChanged.connect(self._onParamChanged)
 
     def _onParamChanged(self):
-        """Автосохранение параметров текущего интерфейса при любом изменении."""
+        """Autosave the parameters of the current interface
+        on any change."""
         if self._paramSaveLock:
             return
         name = self.cbInterface.currentText()
         if not name:
             return
         params = self._collectParams()
-        # Сохраняем TCP server mode (до set_interface — он сам вызывает save())
+        # Save the TCP server mode (before set_interface,
+        # which calls save() itself)
         if name == "TCP":
             chk = getattr(self, "chkTcpServer", None)
             spin = getattr(self, "spinServerPort", None)
@@ -930,8 +956,9 @@ class MainWindow(QMainWindow):
 
     def _onConnect(self):
         if self._connecting:
-            # Повторный клик до завершения фонового connect() — игнорируем,
-            # иначе запускались два потока на один и тот же порт.
+            # Ignore a repeated click before the background
+            # connect() finishes; otherwise two threads would
+            # start for one port.
             self.statusBar().showMessage("Connecting...")
             return
         name = self.cbInterface.currentText()
@@ -940,7 +967,7 @@ class MainWindow(QMainWindow):
             return
         params = self._collectParams()
 
-        # Отключение
+        # Disconnecting
         if self.current_plugin and self.current_plugin.is_connected:
             self.current_plugin.disconnect()
             self.current_plugin = None
@@ -948,7 +975,7 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(f"Disconnected {name}")
             return
 
-        # Остановка TCP Server
+        # Stopping the TCP server
         if self._tcpServer and self._tcpServer.isRunning():
             self._tcpServer.stop()
             self._tcpServer = None
@@ -966,12 +993,13 @@ class MainWindow(QMainWindow):
             self.config.setInterface(name, params)
             return
 
-        # Фоновое подключение — не блокирует GUI
+        # Background connection — does not block the GUI
         logger.info("connecting to %s with params: %s", name, params)
         self._connecting = True
         self._connecting_name = name
         self.btnConnect.setEnabled(False)
-        # Предыдущий поток (если есть) завершён — дожидаемся, чтобы не накапливать
+        # Wait for the previous thread (if any) to finish,
+        # so connections do not accumulate
         if self._connectThread is not None:
             try:
                 self._connectThread.wait(1000)
@@ -994,7 +1022,7 @@ class MainWindow(QMainWindow):
             logger.info("connected to %s", name)
         else:
             if plugin is not None:
-                # Подключение не удалось — освобождаем ресурсы плагина
+                # Connection failed — release the plugin's resources
                 try:
                     plugin.disconnect()
                 except Exception:
@@ -1004,7 +1032,7 @@ class MainWindow(QMainWindow):
         self._updateTrayTooltip()
 
     def _onDisconnectPlugin(self):
-        """Вызывается при обрыве соединения (в т.ч. автоматическом)."""
+        """Called when the connection is lost (including automatically)."""
         plugin = self.current_plugin
         name = getattr(plugin, 'name', 'TCP')
         if plugin is not None:
@@ -1023,8 +1051,8 @@ class MainWindow(QMainWindow):
             port = spin.value()
         else:
             port = self._tcpServerPort
-        # Повторный старт (например после смены порта) не должен оставлять
-        # висящий поток, держащий старый порт.
+        # A restart (e.g. after a port change) must not leave
+        # a hanging thread that holds the old port.
         if self._tcpServer is not None:
             try:
                 self._tcpServer.stop()
@@ -1039,7 +1067,7 @@ class MainWindow(QMainWindow):
         self._tcpServer.start()
 
     def _onTcpReceive(self, data: bytes):
-        """Получены данные от TCP-клиента."""
+        """Data received from the TCP client."""
         logger.info("TCP RX %d bytes: %s", len(data), repr(data))
         self.hub.feed(data, direction="RX")
 
@@ -1047,12 +1075,14 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage("TCP Client disconnected")
 
     def _pollRead(self):
-        """Опрос порта из таймера GUI.
+        """Poll the port from the GUI timer.
 
-        Плагины читают только уже доступные байты (serial — по in_waiting,
-        tcp/udp — после select), поэтому вызов не блокирует GUI-поток.
-        Любая ошибка транспорта обрабатывается здесь, чтобы окно не замирало
-        и не падало, а интерфейс переходил в отключённое состояние.
+        Plugins read only the already available bytes
+        (serial — via in_waiting, tcp/udp — after select),
+        so the call does not block the GUI thread.
+        Any transport error is handled here so the window
+        does not freeze or crash, and the interface switches
+        to the disconnected state.
         """
         # TCP Server Mode handled via onReceive
         if not self.current_plugin or not self.current_plugin.is_connected:
@@ -1061,7 +1091,7 @@ class MainWindow(QMainWindow):
             return
         try:
             n = self.current_plugin.available()
-        except Exception as e:  # noqa: BLE001 — защита GUI от ошибок плагина
+        except Exception as e:  # noqa: BLE001 — GUI protection from plugin errors
             logger.warning("port available() failed: %s", e)
             self._onDisconnectPlugin()
             return
@@ -1072,7 +1102,7 @@ class MainWindow(QMainWindow):
         except (BlockingIOError, OSError) as e:
             logger.warning("port read failed: %s", e)
             data = b""
-        except Exception as e:  # noqa: BLE001 — плагин не должен ломать GUI
+        except Exception as e:  # noqa: BLE001 — plugin must not break GUI
             logger.warning("port read failed: %s", e)
             self._onDisconnectPlugin()
             return
@@ -1080,9 +1110,10 @@ class MainWindow(QMainWindow):
             self.hub.feed(data, direction="RX")
 
     def _send(self):
-        """Отправка данных с выбранной кодировкой."""
-        # Пробелы не срезаем: в hex-режиме "AA BB" и "AABB" равнозначны,
-        # а в текстовом режиме пробелы — часть сообщения.
+        """Send data using the selected codec."""
+        # Spaces are not stripped: in hex mode "AA BB"
+        # and "AABB" are equivalent, while in text mode
+        # spaces are part of the message.
         text = self.hexInput.text()
         if not text:
             return
@@ -1107,10 +1138,10 @@ class MainWindow(QMainWindow):
             elif self._tcpServer and self._tcpServer.has_client():
                 n = self._tcpServer.send(data_with_eol)
             else:
-                # Раньше здесь молча ничего не происходило
+                # Previously nothing happened here silently
                 self.statusBar().showMessage("Not connected — nothing sent")
                 return
-        except Exception as e:  # noqa: BLE001 — плагин не должен ломать GUI
+        except Exception as e:  # noqa: BLE001 — plugin must not break GUI
             logger.exception("send failed")
             self.statusBar().showMessage(f"Send error: {e}")
             return
@@ -1120,29 +1151,32 @@ class MainWindow(QMainWindow):
         self._addTxToHistory(data)
         self._txHistoryIdx = -1
 
-        # Очистка поля
+        # Clear the input field
         if isinstance(self.hexInput, QLineEdit):
             self.hexInput.clear()
 
     def closeEvent(self, event):
         self._timer.stop()
-        # Значок в трее убираем сразу, иначе он остаётся висеть после выхода
+        # Remove the tray icon immediately, otherwise it
+        # would remain visible after exit
         if self._tray is not None:
             self._tray.hide()
-        # 1) Плагин: сначала корректно останавливаем (on_stop вызывает сам
-        #    плагин, базовая реализация проверяет _connected).
+        # 1) Plugin: stop it correctly first
+        # (on_stop calls the plugin itself; the base
+        # implementation checks _connected).
         plugin = self.current_plugin
         if plugin is not None:
-            # Запоминаем состояние ДО on_stop(): базовая реализация
-            # on_stop() сама вызывает disconnect(), после чего проверка
-            # is_connected всегда была бы False и параметры не сохранились.
+            # Remember the state before on_stop():
+            # the base implementation itself calls
+            # disconnect(), after which is_connected would
+            # always be False and parameters not saved.
             was_connected = plugin.is_connected
             try:
                 plugin.on_stop()
             except Exception as e:  # noqa: BLE001
                 logger.warning("plugin on_stop failed: %s", e)
             if was_connected:
-                # Сохраняем параметры текущего интерфейса
+                # Save the current interface parameters
                 try:
                     self.config.setInterface(
                         self.cbInterface.currentText(), self._collectParams()
@@ -1155,11 +1189,11 @@ class MainWindow(QMainWindow):
                     logger.warning("disconnect on exit failed: %s", e)
             self.current_plugin = None
 
-        # 2) Фоновый поток подключения — дождаться завершения
+        # 2) Background connection thread — wait for completion
         if self._connectThread is not None:
             self._connectThread.wait(2000)
 
-        # 3) TCP-сервер
+        # 3) TCP server
         if self._tcpServer:
             try:
                 self._tcpServer.stop()
@@ -1167,8 +1201,9 @@ class MainWindow(QMainWindow):
                 logger.warning("tcp server stop failed: %s", e)
             self._tcpServer = None
 
-        # 4) Геометрия и конфиг сохраняются всегда (раньше — только при
-        #    активном соединении, т.е. обычно не сохранялись).
+        # 4) Geometry and config are always saved
+        # (previously only when connected, i.e. usually
+        # not saved).
         g = self.geometry()
         self.config.data["window"] = {"width": g.width(), "height": g.height()}
         try:

@@ -1,4 +1,4 @@
-"""Тесты иконки приложения и значка в системном трее (gui/tray_icon.py)."""
+"""Tests for the application icon and system tray icon (gui/tray_icon.py)."""
 import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -16,14 +16,15 @@ from gui import tray_icon
 @pytest.fixture(scope="module")
 def qapp():
     app = QApplication.instance() or QApplication([])
-    # Идентичность нужна и в тестах: без неё трей/панель задач считают
-    # приложение обычным python3.
+    # Identity is needed in the tests: without it the
+    # tray/taskbar treats the app as a plain python3.
     setupApplicationIdentity(app)
     yield app
 
 
 def test_application_identity_is_unique(qapp):
-    """Имя приложения отличается от общего «python3» — значок в трее отдельный."""
+    """The application name differs from the generic "python3",
+    so the tray icon is separate."""
     assert qapp.applicationName() == APP_ID
     assert qapp.desktopFileName() == APP_ID
     assert qapp.applicationDisplayName() == APP_DISPLAY_NAME
@@ -32,7 +33,7 @@ def test_application_identity_is_unique(qapp):
 
 def test_icon_file_exists():
     if not tray_icon.ICON_PATH.exists():
-        pytest.skip(f"Файл иконки не найден: {tray_icon.ICON_PATH}")
+        pytest.skip(f"Icon file not found: {tray_icon.ICON_PATH}")
     assert tray_icon.icon_path().name == "icon.png"
 
 
@@ -47,7 +48,7 @@ def test_tray_icon_is_downscaled(qapp):
     icon = tray_icon.load_tray_icon()
     assert not icon.isNull()
     sizes = [(s.width(), s.height()) for s in icon.availableSizes()]
-    # 2048×2048 в трей не отдаём — только уменьшенные варианты
+    # 2048×2048 is not given in the tray — only reduced variants
     assert sizes == [(size, size) for size in tray_icon.TRAY_ICON_SIZES]
     assert max(size for size, _ in sizes) <= 64
 
@@ -67,12 +68,14 @@ def test_main_window_uses_icon(qapp):
         assert win.windowTitle() == APP_DISPLAY_NAME
         assert win._trayTooltip().startswith(APP_DISPLAY_NAME)
         if win._tray is not None:
-            # Имя значка уникально — среда не склеит его с чужим Python-приложением.
+            # The icon name is unique — the environment does not
+            # merge it with a foreign Python application.
             assert win._tray.objectName() == f"{APP_ID}-tray"
         if win._tray is not None:
-            # Если трей в системе есть — значок создан и меню заполнено
+            # If a tray exists in the system — the icon is created
+            # and the menu is filled
             texts = [a.text() for a in win._tray.contextMenu().actions() if a.text()]
-            assert "Показать окно" in texts and "Выход" in texts
+            assert "Show Window" in texts and "Exit" in texts
     finally:
         win.close()
         qapp.processEvents()

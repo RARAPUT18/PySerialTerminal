@@ -1,10 +1,10 @@
 """
 SSH Serial plugin — external serial on embedded Linux via SSH.
-Подключается по SSH к целевому устройству и работает с /dev/tty* напрямую.
+Connects via SSH to the target device and works with /dev/tty* directly.
 
-Зависимости: paramiko (pip install paramiko)
+Dependencies: paramiko (pip install paramiko)
 
-Использование:
+Usage:
     plugin = SshSerialInterface()
     plugin.connect({
         "host": "192.168.1.1", "port": 22, "username": "root",
@@ -14,12 +14,12 @@ SSH Serial plugin — external serial on embedded Linux via SSH.
     plugin.write(b"hello")
     data = plugin.read()
 
-Синхронизация настроек с SSH-плагином:
+Sync settings with the SSH plugin:
     from plugins.ssh_plugin import SshInterface
     ssh = SshInterface()
-    ssh_params = ssh.parameters_schema  # общие SSH поля
-    # Или экспорт из config:
-    # config.data["interface_params"] содержит последние SSH params
+    ssh_params = ssh.parameters_schema  # common SSH fields
+    # Or export from config:
+    # config.data["interface_params"] contains the latest SSH params
 """
 import socket
 import paramiko
@@ -54,18 +54,19 @@ class SshSerialInterface(BasePortInterface):
         self._write_chan: paramiko.Channel | None = None
         self._serial_port = ""
         self._baudrate = ""
-        # Общие SSH-поля (без serial_port/baudrate) для синхронизации
+        # Common SSH fields (without serial_port/baudrate) for synchronization
         self._ssh_params: Dict[str, Any] = {}
 
     # ---- SSH helpers ----
 
     def _sync_ssh_params(self, params: Dict[str, Any]) -> None:
-        """Запомнить общие SSH-поля и (если есть config) обновить ssh_params.
+        """Remember the common SSH fields and update ssh_params.
 
-        Метод вызывался в connect(), но не существовал → любой запуск
-        SSH Serial падал с AttributeError. Конфиг пишем только когда он
-        передан извне: плагин не должен создавать второй экземпляр
-        AppConfig и перезаписывать файл мимо GUI.
+        The method was called from connect() but did not exist — any
+        SSH Serial startup crashed with AttributeError. The config is
+        written only when it is passed from outside: the plugin must
+        not create a second AppConfig instance and overwrite the file
+        outside the GUI.
         """
         shared = {
             k: params[k]
@@ -187,7 +188,7 @@ class SshSerialInterface(BasePortInterface):
             return 0
 
     def available(self) -> int:
-        """Сколько байт можно прочитать из read-канала (оценка)."""
+        """Number of bytes that can be read from the read channel (estimate)."""
         ch = getattr(self, "_read_chan", None)
         if not ch:
             return 0

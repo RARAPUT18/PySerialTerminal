@@ -1,37 +1,36 @@
-"""Идентификация приложения для рабочего стола.
+"""App identity for the desktop.
 
-Зачем это нужно. При запуске через `python3 main.py` все Python-программы
-выглядят для среды рабочего стола одинаково: один и тот же WM_CLASS
-(`python3`), одно и то же имя приложения и нет своего `.desktop`-файла.
-KDE Plasma и GNOME считают такие процессы одним приложением и показывают
-один общий значок в трее — наш значок «слипается» со значком другой
-Python-софтины.
+Why it matters: when launched via `python3 main.py`, all Python programs
+look the same to the desktop environment: the same WM_CLASS (`python3`),
+the same application name, and no `.desktop` file. KDE Plasma and GNOME
+treat such processes as one application and show a single tray icon —
+our icon gets stuck to another Python's.
 
-Чтобы значок был отдельным, приложение должно назваться уникально:
-имя приложения (WM_CLASS), отображаемое имя и имя `.desktop`-файла
-задаются один раз до создания окна.
+To keep the entry separate, the application must have a unique name:
+the application name (WM_CLASS), the display name, and the `.desktop`
+file name are set once before the window is created.
 """
 from __future__ import annotations
 
-# Короткое имя: WM_CLASS, имя .desktop-файла, ключ в настройках.
+# Short name: WM_CLASS, .desktop file name, key in settings.
 APP_ID = "pyserialterminal"
-# Человеческое имя: заголовок окна, подпись в трее и в меню.
+# Human-readable name: window title, tray label and menu entry.
 APP_DISPLAY_NAME = "Python Universal Terminal"
-# Организация нужна для путей настроек и для WM_CLASS.
+# Organization is needed for settings paths and for WM_CLASS.
 APP_ORGANIZATION = "PySerialTerminal"
 APP_VERSION = "1.0.0"
 
 
 def setupApplicationIdentity(app) -> None:
-    """Задать уникальное имя приложения до создания первого окна.
+    """Set a unique application name before the first window is created.
 
-    Вызывается сразу после создания QApplication: имя приложения и
-    `.desktop`-файл должны быть выставлены до того, как появятся окна,
-    иначе среда запомнит старое (общее для всех Python) имя.
+    Called right after QApplication is created: the application name and
+    `.desktop` file must be set before any windows appear, otherwise
+    the environment will remember the old (common to all Python) name.
     """
     app.setApplicationName(APP_ID)
     app.setApplicationDisplayName(APP_DISPLAY_NAME)
     app.setOrganizationName(APP_ORGANIZATION)
     app.setApplicationVersion(APP_VERSION)
-    # Qt сам подставляет это имя в трей и в панель задач.
+    # Qt itself inserts this name into the tray and the taskbar.
     app.setDesktopFileName(APP_ID)

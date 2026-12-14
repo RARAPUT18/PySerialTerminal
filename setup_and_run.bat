@@ -1,25 +1,25 @@
 @echo off
-REM 2. Создать venv (если нет), установить зависимости и запустить
+REM 2. Create a venv (if missing), install dependencies, and run
 if "%VENV_DIR%"=="" set VENV_DIR=venv
 
 if not exist "%VENV_DIR%\Scripts\python.exe" (
-    echo [+] Создаю виртуальное окружение: %VENV_DIR%
+    echo [+] Creating virtual environment: %VENV_DIR%
     python -m venv %VENV_DIR%
     attrib -h "%VENV_DIR%" /S /D
 )
 
-echo [+] Активирую venv
+echo [+] Activating venv
 call %VENV_DIR%\Scripts\activate.bat
 
-echo [+] Обновляю pip
+echo [+] Updating pip
 pip install --upgrade pip --quiet
 
 if exist requirements.txt (
-    echo [+] Устанавливаю зависимости
+    echo [+] Installing dependencies
     pip install -r requirements.txt
 ) else (
-    echo [!] requirements.txt не найден
+    echo [!] requirements.txt not found
 )
 
-echo [+] Запуск
+echo [+] Run
 python main.py

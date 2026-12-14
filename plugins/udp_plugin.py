@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 
 class UdpInterface(BasePortInterface):
     name = "UDP"
-    description = "UDP сокет"
+    description = "UDP socket"
 
     parameters_schema = {
         "local_port": {"label": "Local Port", "type": "int", "default": 12345, "required": True},
@@ -36,7 +36,7 @@ class UdpInterface(BasePortInterface):
             self._sock = None
             return False
         self._connected = True
-        # Неблокирующий сокет: read() никогда не должен подвешивать GUI-поток.
+        # Non-blocking socket: read() must never block the GUI thread.
         self._sock.setblocking(False)
         return True
 
@@ -74,8 +74,8 @@ class UdpInterface(BasePortInterface):
             return 0
 
     def available(self) -> int:
-        # Количество байт в ближайшей дейтаграмме (без её извлечения).
-        # Раньше возвращалось len(ready) — 0/1.
+        # Number of bytes in the nearest datagram (without extracting it).
+        # Previously it returned len(ready) — 0/1.
         sock = self._sock
         if not sock:
             return 0
@@ -90,8 +90,8 @@ class UdpInterface(BasePortInterface):
         except (BlockingIOError, InterruptedError):
             return 0
         except ConnectionRefusedError:
-            return 1  # пусть read() обработает ошибку и отключится
+            return 1  # let read() handle the error and disconnect
         except OSError:
             return -1
-        # Пустая дейтаграмма тоже должна попасть в read() → 1
+        # An empty datagram should also be seen by read() → 1
         return len(data) or 1

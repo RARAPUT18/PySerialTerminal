@@ -1,12 +1,12 @@
 """
-CLI-версия терминала на Textual (TUI).
-Полностью совместим с Qt-интерфейсом: использует core/, plugins/, config.py.
-Запуск: python -m cli.terminal  или  python cli/run.py
+CLI version of the terminal using Textual (TUI).
+Fully compatible with the Qt interface: uses core/, plugins/, config.py.
+Run: python -m cli.terminal  or  python cli/run.py
 """
 import sys
 from pathlib import Path
 
-# Работаем из корня проекта
+# Work from the project root
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_PROJECT_ROOT))
 
@@ -30,7 +30,7 @@ logger = logging.getLogger(__name__)
 
 
 class CliTerminal(App):
-    """Textual TUI — полный аналог Qt-интерфейса."""
+    """Textual TUI — full analog of the Qt interface."""
 
     CSS = """
     Screen {
@@ -101,7 +101,7 @@ class CliTerminal(App):
         with Horizontal(id="input_row"):
             self.input_codec = Input(placeholder="Encode: utf-8", id="input_codec")
             self.input_codec.value = "utf-8"
-            self.input_field = Input(placeholder="Введите текст или hex (01 02 FF)...", id="input_field")
+            self.input_field = Input(placeholder="Enter text or hex (01 02 FF)...", id="input_field")
             self.btn_send = Button("Send", variant="primary", id="send")
             yield self.input_codec
             yield self.input_field
@@ -112,7 +112,7 @@ class CliTerminal(App):
         yield Footer()
 
     def on_mount(self) -> None:
-        """Инициализация вкладок при старте."""
+        """Initialize tabs at startup."""
         codec_names = self.config.data.get("codecs", ["utf-8", "cp1251", "hex"])
         for codec in codec_names:
             list_view = ListView(id=f"tx_list_{codec}")
@@ -130,8 +130,8 @@ class CliTerminal(App):
         if not self._plugin:
             return
         if not self._plugin.is_connected:
-            # Порт закрылся (устройство отключили) — сбрасываем состояние,
-            # но не падаем: is_connected в базовом классе — property.
+            # Port closed (device disconnected) — reset state,
+            # but do not crash: is_connected in the base class is a property.
             self._plugin = None
             self.btn_connect.disabled = False
             self.btn_disconnect.disabled = True

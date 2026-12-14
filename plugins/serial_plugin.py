@@ -10,20 +10,20 @@ from plugin_base import BasePortInterface
 
 logger = logging.getLogger(__name__)
 
-# termios есть только на POSIX; на Windows плагин должен импортироваться,
-# но коррекция эха просто не выполняется.
-try:  # pragma: no cover - зависит от ОС
+# termios is available only on POSIX; on Windows the plugin must be
+# importable, but echo correction is simply not performed.
+try:  # pragma: no cover - depends on OS
     import termios
 except ImportError:  # pragma: no cover
     termios = None
 
-# Максимальное время записи в порт. Ограничено, чтобы GUI не замирал,
-# если устройство перестало читать данные.
+# Maximum write timeout for the port. Limited so the GUI does not
+# freeze if the device stops reading data.
 DEFAULT_WRITE_TIMEOUT = 1.0
 
 
 def _to_int(value, default: int) -> int:
-    """Параметры из UI/YAML приходят строками — приводим к int."""
+    """Parameters from UI/YAML arrive as strings — convert to int."""
     try:
         return int(str(value).strip())
     except (TypeError, ValueError):
@@ -50,13 +50,13 @@ class SerialInterface(BasePortInterface):
     }
 
     def __init__(self):
-        # Без super().__init__() не было self._connected → on_stop() падал
+        # Without super().__init__() there was no self._connected → on_stop() crashed
         super().__init__()
         self._ser = None
 
     @staticmethod
     def listPorts() -> list:
-        """Список доступных последовательных портов (для выпадающего списка GUI)."""
+        """List of available serial ports (for the GUI dropdown)."""
         try:
             from serial.tools import list_ports
             return [p.device for p in list_ports.comports()]
@@ -78,7 +78,7 @@ class SerialInterface(BasePortInterface):
                 write_timeout=DEFAULT_WRITE_TIMEOUT,
                 exclusive=True,
             )
-            # Отключаем локальное эхо, чтобы не дублировать отправленные данные.
+            # Disable local echo so sent data is not duplicated.
             if termios is not None:
                 try:
                     attr = termios.tcgetattr(self._ser.fd)
@@ -105,12 +105,13 @@ class SerialInterface(BasePortInterface):
             self._ser = None
 
     def read(self, size: int = 4096) -> bytes:
-        """Неблокирующее чтение: возвращает только уже доступные байты.
+        """Non-blocking read: returns only the bytes already available.
 
-        Раньше здесь вызывался read(size) с таймаутом: pyserial ждал, пока
-        наберётся size байт (или истечёт timeout), и GUI замирал на ~1 с
-        после отправки команды, пока не придёт весь ответ. Теперь читаем
-        ровно in_waiting байт — вызов всегда возвращается мгновенно.
+        Previously read(size) was called with a timeout: pyserial waited
+        until size bytes accumulated (or the timeout expired), and the
+        GUI froze for ~1 s after sending a command until the full
+        response arrived. Now we read exactly in_waiting bytes — the
+        call always returns immediately.
         """
         ser = self._ser
         if ser is None or not getattr(ser, "is_open", False):
@@ -126,7 +127,7 @@ class SerialInterface(BasePortInterface):
             return b""
 
     def write(self, data: bytes) -> int:
-        """Отправка с ограниченным таймаутом (не блокирует GUI навсегда)."""
+        """Send with a limited timeout (does not block the GUI forever)."""
         ser = self._ser
         if ser is None or not getattr(ser, "is_open", False) or not data:
             return 0
